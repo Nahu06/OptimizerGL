@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>AssetExtractor</AssemblyName>
+    <RootNamespace>OptimizerGL.AssetExtractor</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BCnEncoder.Net" Version="2.3.0" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.9" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RimWorld.Engine/RimWorld.Engine.csproj" />
+    <ProjectReference Include="../../src/OptimizerGL.Compat/OptimizerGL.Compat.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../resources/fonts/LiberationSans.ttf" LogicalName="LiberationSans.ttf" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>OptimizerGL</AssemblyName>
+    <RootNamespace>RimWorld.Host</RootNamespace>
+    <Product>OptimizerGL</Product>
+    <AssemblyTitle>OptimizerGL</AssemblyTitle>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+    <ProjectReference Include="../../src/RimWorld.Engine/RimWorld.Engine.csproj" />
+    <ProjectReference Include="../../src/OptimizerGL.Compat/OptimizerGL.Compat.csproj" />
+    <ProjectReference Include="../../shims/UnityStubs/UnityStubs.csproj" />
+    <ProjectReference Include="../../shims/Waylith/Waylith.csproj" />
+    <ProjectReference Include="../../shims/Waylith.Windowing/Waylith.Windowing.csproj" />
+    <ProjectReference Include="../../shims/Waylith.AssetBake/Waylith.AssetBake.csproj" />
+    <ProjectReference Include="../../shims/Brutal.Vulkan/Brutal.Vulkan.csproj" />
+  </ItemGroup>
+</Project>

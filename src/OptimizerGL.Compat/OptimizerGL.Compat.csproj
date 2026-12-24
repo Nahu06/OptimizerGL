@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>OptimizerGL.Compat</AssemblyName>
+    <RootNamespace>OptimizerGL.Compat</RootNamespace>
+  </PropertyGroup>
+</Project>

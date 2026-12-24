@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=OptimizerGL
+Comment=Launcher no oficial de OptimizerGL para tu copia legítima de RimWorld 1.7
+Exec=OptimizerGLLauncher
+Icon=OptimizerGL
+Terminal=false
+Categories=Game;
+StartupNotify=true

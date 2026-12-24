@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Waylith.Windowing</AssemblyName>
+    <OutputType>Library</OutputType>
+    <NoWarn>CS0108;CS0114;CS0169;CS0649;CS1591;CS0162;CS0219;CS0414;CS8509</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RimWorld.Engine/RimWorld.Engine.csproj" />
+  </ItemGroup>
+</Project>

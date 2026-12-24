@@ -1,0 +1,30 @@
+{
+  "supportedVersion": "1.7.5028 rev893",
+  "entries": [
+    {
+      "version": "1.7.5028 rev893",
+      "status": "verified",
+      "label": "Verificada / jugable",
+      "notes": "Versión objetivo validada: menú, carga de partida y planeta con OptimizerGL. Huella verificada para los 5 DLC oficiales.",
+      "fingerprint": "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350"
+    },
+    {
+      "version": "1.7.x (otras builds)",
+      "status": "untested",
+      "label": "Nueva / sin probar",
+      "notes": "Cualquier otra build de la línea 1.7 se detecta en amarillo hasta verificarla; el extractor y el motor actuales exigen 1.7.5028 rev893."
+    },
+    {
+      "version": "1.6.4871 rev586",
+      "status": "incompatible",
+      "label": "No compatible",
+      "notes": "Versión anterior: el motor y los shims están acoplados a los internals de 1.7."
+    },
+    {
+      "version": "1.8+ (futuras versiones)",
+      "status": "in_development",
+      "label": "En desarrollo",
+      "notes": "Sin soporte todavía; pendiente de adaptación cuando Ludeon publique o estabilice la versión."
+    }
+  ]
+}

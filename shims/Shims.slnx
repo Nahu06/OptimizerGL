@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Brutal.Vulkan/Brutal.Vulkan.csproj" />
+  <Project Path="UnityStubs/UnityStubs.csproj" />
+  <Project Path="Waylith/Waylith.csproj" />
+  <Project Path="Waylith.AssetBake/Waylith.AssetBake.csproj" />
+  <Project Path="Waylith.Windowing/Waylith.Windowing.csproj" />
+</Solution>

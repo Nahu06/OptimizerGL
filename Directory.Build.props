@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <EnableSourceLink>false</EnableSourceLink>
+    <PublishRepositoryUrl>false</PublishRepositoryUrl>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <RimWorldGameDir Condition="'$(RimWorldGameDir)' == '' and '$(GameDir)' != ''">$(GameDir)</RimWorldGameDir>
+    <BrutalCoreLoggingDll Condition="'$(BrutalCoreLoggingDll)' == '' and '$(RimWorldGameDir)' != ''">$(RimWorldGameDir)/Brutal.Core.Logging.dll</BrutalCoreLoggingDll>
+    <BrutalCoreLoggingDll Condition="'$(BrutalCoreLoggingDll)' == ''">$(MSBuildThisFileDirectory)libs/Brutal.Core.Logging.dll</BrutalCoreLoggingDll>
+  </PropertyGroup>
+</Project>

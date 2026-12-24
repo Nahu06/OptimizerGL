@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>OptimizerGLLauncher</AssemblyName>
+    <RootNamespace>OptimizerGL.Launcher</RootNamespace>
+    <Version>0.2.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/OptimizerGL.Compat/OptimizerGL.Compat.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="versions.json" LogicalName="versions.json" />
+  </ItemGroup>
+</Project>

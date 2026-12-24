@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Waylith</AssemblyName>
+    <OutputType>Library</OutputType>
+    <NoWarn>CS0108;CS0114;CS0169;CS0649;CS1591;CS0162;CS0219;CS0414;CS8509</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Brutal.Vulkan/Brutal.Vulkan.csproj" />
+    <ProjectReference Include="../Waylith.Windowing/Waylith.Windowing.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/RimWorld.Engine/RimWorld.Engine.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Brutal.Core.Logging">
+      <HintPath>$(BrutalCoreLoggingDll)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckBrutalCoreLogging" BeforeTargets="BeforeBuild" Condition="!Exists('$(BrutalCoreLoggingDll)')">
+    <Error Text="No se encontró Brutal.Core.Logging.dll. Usá -p:GameDir=&lt;carpeta de RimWorld&gt; o -p:BrutalCoreLoggingDll=&lt;ruta a la DLL&gt;." />
+  </Target>
+</Project>

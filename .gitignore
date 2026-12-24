@@ -1,0 +1,57 @@
+# Build output
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+.idea/
+
+# Local development artifacts (never publish)
+build/
+artifacts/
+libs/
+Dev
+
+# Portable runtime data generated locally from the user's game copy
+assets/
+data/
+config/launcher.json
+config/game-target.json
+
+# Game/user data
+Saves/
+Prefs.xml
+*.rws
+*.log
+*.pid
+prefs.original.xml
+markers.tsv
+performance.tsv
+runtime.log
+missing.tsv
+
+# Proprietary binaries and game assets that must never enter the repository
+*.dll
+*.exe
+*.so
+*.dylib
+*.dds
+*.dds.split
+*.psd
+*.ogg
+*.wav
+*.ttf
+*.otf
+!resources/fonts/*.ttf
+!resources/fonts/*.otf
+Assembly-CSharp*
+RimWorldWin_Data/
+Assets.zip
+EULA.txt
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+
+dist/
