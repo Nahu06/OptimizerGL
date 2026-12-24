@@ -148,16 +148,15 @@ public static class EngineLauncher
     private static string BuildEngineMarker(string sourceDir, string appHost, string dll)
     {
         var parts = new List<string>();
-        foreach (string path in new[] { appHost, dll })
+        var files = new List<string>(Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories));
+        files.Sort(StringComparer.Ordinal);
+        foreach (string path in files)
         {
-            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            {
-                parts.Add("-");
-                continue;
-            }
-            FileInfo info = new(path);
-            parts.Add($"{Path.GetFileName(path)}:{info.Length}:{info.LastWriteTimeUtc.Ticks}");
+            var info = new FileInfo(path);
+            string relative = Path.GetRelativePath(sourceDir, path);
+            parts.Add($"{relative}:{info.Length}:{info.LastWriteTimeUtc.Ticks}");
         }
+
         return string.Join("|", parts);
     }
 

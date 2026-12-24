@@ -34,8 +34,8 @@ El extractor (fase 2) calcula y guarda una huella determinista de la copia elegi
 ```json
 {
   "schema": 1,
-  "engineVersion": "0.1.0",
-  "extractorVersion": "1",
+  "engineVersion": "0.3.2",
+  "extractorVersion": "2",
   "gameVersion": "1.7.5028 rev893",
   "gameFingerprint": "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350",
   "sourceGameDir": "/ruta/elegida/por/el/usuario",
@@ -44,7 +44,7 @@ El extractor (fase 2) calcula y guarda una huella determinista de la copia elegi
   "missingDlc": [],
   "assets": {
     "textures": { "count": 8727, "bytes": 0 },
-    "ddsOriginals": { "count": 8545, "bytes": 0 },
+    "ddsOriginals": { "count": 8717, "bytes": 0 },
     "sounds": { "count": 2437, "bytes": 0 },
     "soundsDlc": { "count": 3733, "bytes": 0 },
     "texts": { "count": 10, "bytes": 0 },
@@ -58,7 +58,7 @@ Notas:
 - `sourceGameDir` es informativo y puede contener una ruta personal; el manifiesto local no se publica. Si se comparte un log o manifiesto, sanitizar rutas.
 - `missingDlc` lista los DLC oficiales no encontrados; la huella incluye solo los DLC presentes, por lo que dos instalaciones con DLC distintos tienen huellas distintas.
 - El extractor ya rechaza versiones no soportadas antes de escribir (código 2) y `--verify` compara manifiesto, huella y conteos/tamaños de assets.
-- El launcher clasifica la versión detectada contra el catálogo embebido `launcher/OptimizerGL.Launcher/versions.json` y solo habilita **Jugar** cuando `CompatibilityValidator` confirma versión soportada, manifiesto schema 1, extractor 1, DLC coincidentes, huella actual = huella del manifiesto = huella verificada en el catálogo y conteos de assets correctos. El motor repite la misma validación al arrancar y sale con código 2 si falla, sin tocar Prefs/saves.
+- El launcher clasifica la versión detectada contra el catálogo embebido `launcher/OptimizerGL.Launcher/versions.json` y solo habilita **Jugar** cuando `CompatibilityValidator` confirma versión soportada, manifiesto schema 1, extractor 2, DLC coincidentes, huella actual = huella del manifiesto = huella verificada en el catálogo y conteos de assets correctos. El motor repite la misma validación al arrancar y sale con código 2 si falla, sin tocar Prefs/saves.
 - La matriz completa, códigos de error y recuperación están en [`compatibilidad.md`](compatibilidad.md).
 - El extractor no guarda hashes por archivo individual; los conteos por carpeta detectan faltantes o cambios de tamaño. Se podrán añadir hashes por archivo en una versión futura del manifiesto (`schema`).
 
@@ -121,7 +121,7 @@ Reglas:
 
 ## 9. Actualizaciones del launcher
 
-- El launcher expone su versión SemVer actual (`0.2.0` en `OptimizerGLLauncher.csproj`) y consulta la última release pública de GitHub (`Nahu06/OptimizerGL`).
+- El launcher expone su versión SemVer actual (`0.3.2` en `OptimizerGLLauncher.csproj`) y consulta la última release pública de GitHub (`Nahu06/OptimizerGL`).
 - Si hay una versión mayor, pregunta con **Actualizar / Ignorar / Más tarde**; **Ignorar** recuerda la versión en `config/launcher.json` para no volver a preguntar automáticamente por ella.
 - El paquete de actualización debe llamarse `OptimizerGL-launcher-<versión>.zip`/`.tar.gz` y publicar SHA-256 (`digest` de GitHub o asset `.sha256`); se verifica antes de extraer, se respalda el launcher anterior en `data/updates/backups/` y se aplica al cerrar el launcher.
 - Los assets del juego, partidas, Prefs, mods y configuración no se incluyen ni se modifican en la actualización del launcher. El empaquetado/actualización conjunta con motor y extractor se definirá en la fase 5.

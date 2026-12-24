@@ -13,8 +13,8 @@ public static class CompatibilityCatalog
 {
     public const string SupportedGameVersion = "1.7.5028 rev893";
     public const int ManifestSchema = 1;
-    public const string ExtractorVersion = "1";
-    public const string EngineVersion = "0.1.0";
+    public const string ExtractorVersion = "2";
+    public const string EngineVersion = "0.3.2";
     public const string FullDlcFingerprint = "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350";
     public const string FullDlcLabel = "RimWorld 1.7.5028 rev893 con los 5 DLC oficiales";
 

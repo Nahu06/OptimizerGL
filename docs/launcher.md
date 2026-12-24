@@ -66,7 +66,7 @@ Pestaña **Versiones** con leyenda e historial:
 
 ### Actualización del launcher
 
-- Consulta la última release pública de `Nahu06/OptimizerGL` en la API de GitHub (`releases/latest`). La versión actual del launcher es `0.2.0` (definida en el `.csproj`).
+- Consulta la última release pública de `Nahu06/OptimizerGL` en la API de GitHub (`releases/latest`). La versión actual del launcher es `0.3.2` (definida en el `.csproj`).
 - Si hay una versión más nueva, muestra el mismo diálogo de confirmación con **Actualizar**, **Ignorar** y **Más tarde**. **Ignorar** guarda `ignoredLauncherVersion` y evita el aviso automático de esa versión; el botón manual de Ajustes vuelve a preguntar aunque esté ignorada. **Más tarde** solo pospone.
 - Paquete esperado en la release:
   - **Dentro del AppImage** (`APPIMAGE` definido): asset `OptimizerGL-<versión>-x86_64.AppImage`; se verifica SHA-256 y cabecera ELF, se respalda el AppImage actual en `data/updates/backups/` y se reemplaza de forma atómica al cerrar el launcher.

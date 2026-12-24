@@ -168,7 +168,7 @@ El extractor tiene su propio contrato en [`extractor.md`](extractor.md).
 ### Validación de la fase 2 (extractor)
 
 - `./scripts/build.sh "<RimWorld>"` compila host + `AssetExtractor` con 0 errores (incluye paquetes `BCnEncoder.Net`, `ZstdSharp.Port` y fuente embebida `LiberationSans.ttf`).
-- `./scripts/extract-assets.sh "<RimWorld>"` extracción completa en el árbol de desarrollo: 8727 PNG, 8545 DDS, 2437 sonidos Core, 3733 sonidos DLC, 10 textos y 4 fuentes; 0 fallos, 0 avisos; manifiesto `schema` 1 verificado.
+- `./scripts/extract-assets.sh "<RimWorld>"` extracción completa en el árbol de desarrollo: 8727 PNG, 8717 DDS, 2437 sonidos Core, 3733 sonidos DLC, 10 textos y 4 fuentes; 0 fallos, 0 avisos; manifiesto `schema` 1 verificado.
 - `--verify` sobre los assets generados: OK; `--force` regenera; ejecución sin `--force`: «assets al día» en ~2 s.
 - Versión falsa en `Version.txt`: rechazo con código 2 y mensaje claro.
 - Motor con los assets del extractor: menú OK (57,3 s de primera vez con índice/cachés fríos; 17,2 s en caliente), carga de `Recién llegados1.rws` + planeta OK (53,6 s total) con 0 `[missing]`/errores y fuentes `Arial_small` → Liberation Sans.

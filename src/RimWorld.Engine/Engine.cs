@@ -55,13 +55,9 @@ public static class Engine
         public int AliasId = -1;
         public float[] RgFloat;
         public int GlId = -1;
-        public string LazyPath;
-        public bool LazyCompressed;
-        public string SourceKey;
         public bool Repeat;
         public bool Linear = true;
         public bool Mipmapped = true;
-        public bool AtlasBaseOnly;
         public bool Dirty = true;
         public bool SamplingDirty;
     }
@@ -82,8 +78,6 @@ public static class Engine
                 info.CompressedData = null;
                 info.AliasId = -1;
                 info.RgFloat = null;
-                info.LazyPath = null;
-                info.LazyCompressed = false;
                 info.Repeat = repeat;
                 info.Linear = linear;
                 info.Mipmapped = mipmapped;
@@ -112,8 +106,6 @@ public static class Engine
                 info.Rgba = rgba;
                 info.CompressedData = null;
                 info.RgFloat = rgFloat;
-                info.LazyPath = null;
-                info.LazyCompressed = false;
                 info.Repeat = repeat;
                 info.Linear = linear;
                 info.Mipmapped = mipmapped;
@@ -156,8 +148,6 @@ public static class Engine
                 info.CompressedSwizzle = swizzle;
                 info.AliasId = -1;
                 info.RgFloat = null;
-                info.LazyPath = null;
-                info.LazyCompressed = false;
                 info.Repeat = repeat;
                 info.Linear = linear;
                 info.Mipmapped = mipmapped;
@@ -199,8 +189,6 @@ public static class Engine
                 info.CompressedData = null;
                 info.AliasId = sourceId;
                 info.RgFloat = null;
-                info.LazyPath = null;
-                info.LazyCompressed = false;
                 info.Repeat = repeat;
                 info.Linear = linear;
                 info.Mipmapped = mipmapped;
@@ -220,68 +208,6 @@ public static class Engine
                     Dirty = false,
                     SamplingDirty = true
                 };
-            }
-        }
-    }
-
-    public static void RegisterLazyTexture(int id, int width, int height, string path, bool compressed, int format, int mipLevels, int swizzle, bool repeat = false, bool linear = true, bool mipmapped = true)
-    {
-        lock (TextureGate)
-        {
-            if (Textures.TryGetValue(id, out var info))
-            {
-                if (info.Width != width || info.Height != height)
-                {
-                    info.GlId = -1;
-                }
-                info.Width = width;
-                info.Height = height;
-                info.Rgba = null;
-                info.CompressedData = null;
-                info.CompressedFormat = format;
-                info.MipLevels = mipLevels;
-                info.CompressedSwizzle = swizzle;
-                info.AliasId = -1;
-                info.RgFloat = null;
-                info.LazyPath = path;
-                info.LazyCompressed = compressed;
-                info.Repeat = repeat;
-                info.Linear = linear;
-                info.Mipmapped = mipmapped;
-                info.Dirty = true;
-                info.SamplingDirty = true;
-            }
-            else
-            {
-                Textures[id] = new TextureInfo
-                {
-                    Width = width,
-                    Height = height,
-                    CompressedFormat = format,
-                    MipLevels = mipLevels,
-                    CompressedSwizzle = swizzle,
-                    LazyPath = path,
-                    LazyCompressed = compressed,
-                    Repeat = repeat,
-                    Linear = linear,
-                    Mipmapped = mipmapped
-                };
-            }
-        }
-    }
-
-    public static void SetTextureSourceKey(int id, string key)
-    {
-        if (string.IsNullOrEmpty(key))
-        {
-            return;
-        }
-
-        lock (TextureGate)
-        {
-            if (Textures.TryGetValue(id, out var info))
-            {
-                info.SourceKey = key;
             }
         }
     }

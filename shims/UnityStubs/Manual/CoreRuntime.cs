@@ -681,7 +681,13 @@ namespace UnityEngine
 
             if (!RimWorld.Engine.SoundLibrary.TryFindFile(path, out string fullPath))
             {
-                return null;
+                string mapped = UnityStubs.ContentPacks.MapVirtual(path);
+                if (mapped is null || !File.Exists(mapped))
+                {
+                    return null;
+                }
+
+                fullPath = mapped;
             }
 
             var clip = AudioClip.LoadFromFile(fullPath);
@@ -744,44 +750,7 @@ namespace UnityEngine
                 return cached;
             }
 
-            bool lazyEnabled = !string.Equals(Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_LAZY_TEXTURES"), "off", StringComparison.OrdinalIgnoreCase);
             bool ddsEnabled = !string.Equals(Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_DDS_TEXTURES"), "off", StringComparison.OrdinalIgnoreCase);
-            if (lazyEnabled && RimWorld.Engine.TextureLibrary.TryGetTextureInfo(path, out RimWorld.Engine.TextureLibrary.TextureMeta meta) && meta.Valid)
-            {
-                var lazyTexture = new Texture2D(meta.Width, meta.Height);
-                string lazyNormalized = path.Replace('\\', '/').Trim('/');
-                if (lazyNormalized.StartsWith("Textures/", StringComparison.OrdinalIgnoreCase))
-                {
-                    lazyNormalized = lazyNormalized["Textures/".Length..];
-                }
-
-                lazyTexture.name = Path.GetFileNameWithoutExtension(lazyNormalized);
-                lazyTexture.filterMode = FilterMode.Bilinear;
-                bool lazyClamp = lazyNormalized.StartsWith("UI/", StringComparison.OrdinalIgnoreCase) ||
-                                 lazyNormalized.StartsWith("Things/", StringComparison.OrdinalIgnoreCase) ||
-                                 lazyNormalized.StartsWith("World/Hills/", StringComparison.OrdinalIgnoreCase) ||
-                                 lazyNormalized.StartsWith("World/Landmarks/", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(lazyNormalized, "World/MouseTile", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(lazyNormalized, "World/SelectedTile", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(lazyNormalized, "World/CurrentMapTile", StringComparison.OrdinalIgnoreCase);
-                lazyTexture.wrapMode = lazyClamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
-                lazyTexture.SetSourceKey(string.IsNullOrEmpty(meta.SourceKey) ? meta.SourcePath + "|" + meta.Stamp : meta.SourceKey);
-                if (meta.Compressed)
-                {
-                    lazyTexture.SetLazyCompressed(meta.SourcePath, path, meta.Format, meta.MipLevels, meta.Swizzle);
-                    lazyTexture.SetMipmapped(meta.MipLevels > 1);
-                }
-                else
-                {
-                    lazyTexture.SetLazyRgba(meta.SourcePath, path);
-                    lazyTexture.SetMipmapped(true);
-                }
-
-                lazyTexture.Apply();
-                textureCache[path] = lazyTexture;
-                return lazyTexture;
-            }
-
             if (ddsEnabled && RimWorld.Engine.TextureLibrary.TryLoadCompressed(path, out int compressedWidth, out int compressedHeight, out byte[] compressedData, out int compressedFormat, out int compressedMips, out int compressedSwizzle))
             {
                 var compressedTexture = new Texture2D(compressedWidth, compressedHeight);

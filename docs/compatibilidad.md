@@ -62,7 +62,7 @@ Si falla, **Jugar** queda deshabilitado, se muestra el mensaje/código y **Extra
 | `compat.manifest_missing` | No existen assets extraídos (`assets/manifest.json`). |
 | `compat.manifest_invalid` | JSON inválido o ilegible. |
 | `compat.manifest_schema` | `schema` distinto de `1`; re-extraer. |
-| `compat.extractor_outdated` | `extractorVersion` distinta de `1`; re-extraer. |
+| `compat.extractor_outdated` | `extractorVersion` distinta de `2`; re-extraer. |
 | `compat.manifest_game_version` | Los assets son de otra versión de RimWorld; re-extraer. |
 | `compat.manifest_fingerprint_invalid` | Falta una huella SHA-256 válida en el manifiesto. |
 | `compat.manifest_dlc_mismatch` | Los DLC del manifiesto no coinciden con los de la copia; re-extraer. |

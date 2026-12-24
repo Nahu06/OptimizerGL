@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>OptimizerGLLauncher</AssemblyName>
     <RootNamespace>OptimizerGL.Launcher</RootNamespace>
-    <Version>0.2.0</Version>
+    <Version>0.3.2</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.24" />

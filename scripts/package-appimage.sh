@@ -33,7 +33,7 @@ if [ ! -f "$ROOT/resources/OptimizerGL.png" ] || [ ! -f "$ROOT/resources/Optimiz
 fi
 
 VERSION="${VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$ROOT/launcher/OptimizerGL.Launcher/OptimizerGL.Launcher.csproj" | head -n 1)}"
-VERSION="${VERSION:-0.2.0}"
+VERSION="${VERSION:-0.3.2}"
 BUILD_ROOT="$ROOT/build/appimage"
 APPDIR="$BUILD_ROOT/OptimizerGL.AppDir"
 OUTDIR="$ROOT/dist"
@@ -144,7 +144,9 @@ OptimizerGL es un proyecto independiente y no oficial. No está afiliado, patroc
 
 ## Cambios
 
-- Corrige el cierre inesperado del motor al pulsar **Jugar**: el motor se copia a una ubicación escribible antes de iniciarse y se lanza sin el límite de frames de pruebas, por lo que ya no se cierra durante la carga de defs.
+- Corrige las texturas equivocadas, plantas invisibles y efectos blancos: los DDS originales se guardan ahora con su ruta completa (sin colisiones de nombre base) y el motor los resuelve por ruta, usando el PNG correspondiente cuando no hay DDS.
+- Revierte el sistema de texturas lazy y el loteo/caché de atlas de la 0.3.1, que dejaba invisibles las plantas y otros objetos dentro de la colonia: vuelve la carga inmediata (eager) y el blit individual de atlas del comportamiento estable.
+- Conserva las correcciones que sí funcionaban: texturas por ruta completa sin colisiones, ventana inicial desde Prefs, iconos nítidos sin mipmaps generados, marcador de runtime por archivos completos y sonidos de DLC.
 
 ## Requisitos y uso
 

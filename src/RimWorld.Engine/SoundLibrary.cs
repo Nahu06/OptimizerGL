@@ -10,6 +10,8 @@ public static class SoundLibrary
 
     public static string Root { get; set; }
 
+    public static string DlcRoot { get; set; }
+
     public static bool TryFindFile(string path, out string fullPath)
     {
         fullPath = null;
@@ -85,12 +87,15 @@ public static class SoundLibrary
 
     private static void EnsureIndex()
     {
-        if (filesByKey is not null && string.Equals(indexedRoot, Root, StringComparison.Ordinal))
+        string indexKey = (Root ?? "") + "|" + (DlcRoot ?? "");
+        if (filesByKey is not null && string.Equals(indexedRoot, indexKey, StringComparison.Ordinal))
         {
             return;
         }
 
-        if (string.IsNullOrEmpty(Root) || !Directory.Exists(Root))
+        bool hasCore = !string.IsNullOrEmpty(Root) && Directory.Exists(Root);
+        bool hasDlc = !string.IsNullOrEmpty(DlcRoot) && Directory.Exists(DlcRoot);
+        if (!hasCore && !hasDlc)
         {
             filesByKey ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             dirsByKey ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -99,9 +104,27 @@ public static class SoundLibrary
 
         filesByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         dirsByKey = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        indexedRoot = Root;
+        indexedRoot = indexKey;
 
-        string[] allFiles = Directory.GetFiles(Root, "*", SearchOption.AllDirectories);
+        if (hasCore)
+        {
+            AddSoundsFrom(Root, overwrite: false);
+        }
+
+        if (hasDlc)
+        {
+            string[] dlcDirs = Directory.GetDirectories(DlcRoot);
+            Array.Sort(dlcDirs, StringComparer.Ordinal);
+            foreach (string dlcDir in dlcDirs)
+            {
+                AddSoundsFrom(dlcDir, overwrite: true);
+            }
+        }
+    }
+
+    private static void AddSoundsFrom(string rootDir, bool overwrite)
+    {
+        string[] allFiles = Directory.GetFiles(rootDir, "*", SearchOption.AllDirectories);
         Array.Sort(allFiles, StringComparer.Ordinal);
         foreach (string file in allFiles)
         {
@@ -121,9 +144,9 @@ public static class SoundLibrary
                 continue;
             }
 
-            string rel = Path.GetRelativePath(Root, file).Replace('\\', '/');
+            string rel = Path.GetRelativePath(rootDir, file).Replace('\\', '/');
             string noExt = rel[..^ext.Length];
-            if (!filesByKey.ContainsKey(noExt))
+            if (overwrite || !filesByKey.ContainsKey(noExt))
             {
                 filesByKey[noExt] = file;
             }

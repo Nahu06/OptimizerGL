@@ -393,7 +393,7 @@ public static class Program
             }
             if (archive.Dlc is null)
             {
-                if (name.StartsWith("Resources/Sounds/", StringComparison.Ordinal) && name.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+                if (name.StartsWith("Resources/Sounds/", StringComparison.Ordinal) && (name.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)))
                 {
                     WriteArchiveFile(zip, entry, assetsDir, "sounds", name["Resources/Sounds/".Length..], "sounds", stats);
                 }
@@ -410,7 +410,7 @@ public static class Program
                     WriteArchiveFile(zip, entry, assetsDir, "fonts", name["Resources/Fonts/".Length..], "fonts", stats);
                 }
             }
-            else if (name.StartsWith("Sounds/", StringComparison.Ordinal) && name.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+            else if (name.StartsWith("Sounds/", StringComparison.Ordinal) && (name.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)))
             {
                 WriteArchiveFile(zip, entry, assetsDir, Path.Combine("sounds-dlc", archive.Dlc), name["Sounds/".Length..], "soundsDlc", stats);
             }
@@ -449,12 +449,13 @@ public static class Program
             Console.WriteLine($"[extract][warn] no se pudo leer {entryName}: {exception.Message}");
             return true;
         }
-        string ddsName = Path.GetFileName(entryName);
-        string ddsPath = Path.Combine(assetsDir, "dds-originals", ddsName);
-        if (!File.Exists(ddsPath))
+        string ddsPath = Path.Combine(assetsDir, "dds-originals", relative.Replace('/', Path.DirectorySeparatorChar));
+        string ddsDir = Path.GetDirectoryName(ddsPath);
+        if (!string.IsNullOrEmpty(ddsDir))
         {
-            File.WriteAllBytes(ddsPath, ddsBytes);
+            Directory.CreateDirectory(ddsDir);
         }
+        File.WriteAllBytes(ddsPath, ddsBytes);
         string outputRelative = TextureOutputRelative(relative);
         string outputPath = Path.Combine(assetsDir, "textures", outputRelative.Replace('/', Path.DirectorySeparatorChar));
         if (!DdsDecoder.TryDecodeDds(ddsBytes, out DecodedImage image, out string decodeError))

@@ -6,7 +6,7 @@ namespace RimWorld.Engine;
 
 public sealed class RecordingGraphics : IGraphics, IDisposable
 {
-    internal sealed class RenderCommand
+    private sealed class RenderCommand
     {
         public int Kind;
         public int Texture;
@@ -154,25 +154,9 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
                 }
 
                 inner.SubmitMeshItems(bundle.Meshes);
-                int commandIndex = 0;
-                while (commandIndex < bundle.Commands.Count)
+                foreach (RenderCommand command in bundle.Commands)
                 {
-                    RenderCommand command = bundle.Commands[commandIndex];
-                    if (command.Kind == 5)
-                    {
-                        int batchEnd = commandIndex + 1;
-                        while (batchEnd < bundle.Commands.Count && bundle.Commands[batchEnd].Kind == 5 &&
-                               bundle.Commands[batchEnd].MaskTexture == command.MaskTexture)
-                        {
-                            batchEnd++;
-                        }
-                        inner.BlitToRenderTargetBatch(bundle.Commands, commandIndex, batchEnd);
-                        commandIndex = batchEnd;
-                        continue;
-                    }
-
                     command.Replay(inner);
-                    commandIndex++;
                 }
 
                 inner.EndGpuFrameTiming();

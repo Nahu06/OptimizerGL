@@ -47,8 +47,8 @@ Para usarlo necesitás una copia legítima de RimWorld. El launcher te pide la c
 Descargá el AppImage desde la sección de [releases del repositorio](https://github.com/Nahu06/OptimizerGL/releases/latest).
 
 ```bash
-chmod +x OptimizerGL-0.2.0-x86_64.AppImage
-./OptimizerGL-0.2.0-x86_64.AppImage
+chmod +x OptimizerGL-0.3.2-x86_64.AppImage
+./OptimizerGL-0.3.2-x86_64.AppImage
 ```
 
 1. En **Inicio**, elegí la carpeta de tu copia de RimWorld.

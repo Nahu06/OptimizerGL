@@ -16,7 +16,7 @@
 ```
 
 - Compila y publica de forma **self-contained** (`linux-x64`) el motor (`src/RimWorld.Host`), el extractor (`tools/AssetExtractor`) y el launcher (`launcher/OptimizerGL.Launcher`).
-- Genera `dist/OptimizerGL-<versión>-x86_64.AppImage` (versión leída de `OptimizerGL.Launcher.csproj`, actualmente `0.2.0`).
+- Genera `dist/OptimizerGL-<versión>-x86_64.AppImage` (versión leída de `OptimizerGL.Launcher.csproj`, actualmente `0.3.2`).
 - Descarga `appimagetool` oficial en `build/tools/appimagetool-x86_64.AppImage` si hace falta (ignorado por Git).
 - Genera también:
   - `dist/OptimizerGL-<versión>-x86_64.AppImage.sha256` (formato `hash  archivo`, consumible por el actualizador)
@@ -78,17 +78,17 @@ Para publicar una release en GitHub: subir el AppImage, su `.sha256` (y opcional
 ## 6. Pruebas de la fase 5
 
 - Construcción del AppImage con `scripts/package-appimage.sh`: 0 errores; `appimagetool` oficial; sin advertencias de permisos tras `chmod -R a+rX`.
-- `OptimizerGL-0.2.0-x86_64.AppImage --selftest` (directo y con `--appimage-extract-and-run`): OK.
+- `OptimizerGL-0.3.2-x86_64.AppImage --selftest` (directo y con `--appimage-extract-and-run`): OK.
 - Motor incluido en el AppImage: `engine/OptimizerGL ... --compat-check` contra la copia real: `compat.ok` con huella `sha256:eee822...`.
 - Extractor incluido: `extractor/AssetExtractor --help` OK.
 - Verificación del AppDir: sin archivos/directorios prohibidos; icono, desktop, licencias y documentación presentes.
 - AppImage movido/copiado a una ruta con espacios y acentos (`/tmp/.../Ruta con espacios ñ/`): `--selftest` funciona; el motor incluido en el AppImage funciona con `--compat-check` desde un cwd limpio.
-- Actualización AppImage probada con feed HTTP local: descarga de `OptimizerGL-0.2.0-x86_64.AppImage`, SHA-256 verificado, validación ELF, respaldo del AppImage anterior, reemplazo atómico, limpieza del descargado y reinicio; hash final coincide.
+- Actualización AppImage probada con feed HTTP local: descarga de `OptimizerGL-0.3.2-x86_64.AppImage`, SHA-256 verificado, validación ELF, respaldo del AppImage anterior, reemplazo atómico, limpieza del descargado y reinicio; hash final coincide.
 - Matriz de compatibilidad: `--compat-check` de la copia real + fallos sintéticos (versión no soportada, manifiesto faltante/inválido/schema, extractor viejo, versión de juego, huella distinta, DLC distinto, assets incompletos, huella no catalogada). Una copia Core-only o una combinación de DLC no catalogada se rechaza explícitamente con `compat.fingerprint_unverified`.
 - Cachés vacías/corruptas y namespace por huella: validadas en fase 4 con el mismo código incluido en el paquete.
 - Launcher en AppImage con raíz portable temporal: arranque GUI, `--selftest`, lectura de configuración y assets; sin tocar Prefs/saves del usuario. Arranque offline con comprobaciones automáticas y feed inválido: sin crash y cierre limpio.
 - Hashes finales verificados con `sha256sum -c` y notas de release con aviso legal/versión soportada generadas en `dist/`.
-- Hashes: ver `dist/SHA256SUMS` y `dist/OptimizerGL-0.2.0-x86_64.AppImage.sha256`.
+- Hashes: ver `dist/SHA256SUMS` y `dist/OptimizerGL-0.3.2-x86_64.AppImage.sha256`.
 
 ## 7. Limitaciones conocidas
 

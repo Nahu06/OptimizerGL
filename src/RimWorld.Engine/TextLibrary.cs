@@ -113,12 +113,16 @@ public static class TextLibrary
         baseIndex = new Dictionary<string, string>(StringComparer.Ordinal);
         indexedRoot = Root;
 
-        foreach (string path in Directory.EnumerateFiles(Root, "*", SearchOption.TopDirectoryOnly))
+        var topFiles = new List<string>(Directory.EnumerateFiles(Root, "*", SearchOption.TopDirectoryOnly));
+        topFiles.Sort(StringComparer.Ordinal);
+        foreach (string path in topFiles)
         {
             AddToIndex(path, Path.GetFileNameWithoutExtension(path).ToLowerInvariant());
         }
 
-        foreach (string path in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+        var allFiles = new List<string>(Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories));
+        allFiles.Sort(StringComparer.Ordinal);
+        foreach (string path in allFiles)
         {
             string relative = Path.GetRelativePath(Root, path).Replace('\\', '/');
             string extension = Path.GetExtension(relative);

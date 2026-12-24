@@ -53,7 +53,7 @@ Tareas:
 - [x] Idempotencia: si la huella y los conteos coinciden, no re-extrae (~2 s).
 - [x] Verificación de que nunca escribe en la carpeta del juego (solo lectura; salida bajo `assets/`).
 
-Criterio de aceptación: copia del juego → `assets/manifest.json` válido y juego ejecutable. **Validado** en el árbol de desarrollo: extracción completa (8727 PNG, 8545 DDS, 2437 sonidos Core, 3733 sonidos DLC, 10 textos, 4 fuentes) con 0 fallos; el motor arrancó al menú, cargó `Recién llegados1.rws` y entró al planeta con esos assets, sin errores ni `[missing]`; `--verify` OK, idempotencia ~2 s y reconstrucción `--force` OK. Queda probar el flujo completo en empaquetado/instalación limpia (fase 5).
+Criterio de aceptación: copia del juego → `assets/manifest.json` válido y juego ejecutable. **Validado** en el árbol de desarrollo: extracción completa (8727 PNG, 8717 DDS, 2437 sonidos Core, 3733 sonidos DLC, 10 textos, 4 fuentes) con 0 fallos; el motor arrancó al menú, cargó `Recién llegados1.rws` y entró al planeta con esos assets, sin errores ni `[missing]`; `--verify` OK, idempotencia ~2 s y reconstrucción `--force` OK. Queda probar el flujo completo en empaquetado/instalación limpia (fase 5).
 
 Ver [`extractor.md`](extractor.md).
 

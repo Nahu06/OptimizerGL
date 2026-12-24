@@ -96,11 +96,6 @@ namespace UnityEngine
         private int aliasSourceId = -1;
         private TextureFormat formatValue = TextureFormat.RGBA32;
         private bool mipmapped = true;
-        private string lazyFilePath;
-        private string lazyResourcePath;
-        private bool lazyCompressed;
-        private bool lazyLoaded;
-        private string sourceKey;
         private static Texture2D white;
         private static Texture2D red;
 
@@ -303,8 +298,6 @@ namespace UnityEngine
             compressedData = null;
             cpuFallbackPath = null;
             aliasSourceId = -1;
-            lazyFilePath = null;
-            lazyLoaded = false;
             pixels = null;
         }
 
@@ -317,74 +310,7 @@ namespace UnityEngine
             cpuFallbackPath = resourcePath;
             rawData = null;
             aliasSourceId = -1;
-            lazyFilePath = null;
-            lazyLoaded = false;
             pixels = null;
-        }
-
-        internal void SetMipmapped(bool value)
-        {
-            mipmapped = value;
-        }
-
-        internal void SetSourceKey(string value)
-        {
-            sourceKey = value;
-        }
-
-        internal void SetLazyCompressed(string filePath, string resourcePath, int format, int mipLevels, int swizzle)
-        {
-            lazyFilePath = filePath;
-            lazyResourcePath = resourcePath;
-            lazyCompressed = true;
-            lazyLoaded = false;
-            compressedFormat = format;
-            compressedMipLevels = mipLevels;
-            compressedSwizzle = swizzle;
-            cpuFallbackPath = resourcePath;
-            compressedData = null;
-            rawData = null;
-            pixels = null;
-            aliasSourceId = -1;
-        }
-
-        internal void SetLazyRgba(string filePath, string resourcePath)
-        {
-            lazyFilePath = filePath;
-            lazyResourcePath = resourcePath;
-            lazyCompressed = false;
-            lazyLoaded = false;
-            compressedData = null;
-            rawData = null;
-            pixels = null;
-            aliasSourceId = -1;
-            formatValue = TextureFormat.RGBA32;
-        }
-
-        private void EnsureLazyLoaded()
-        {
-            if (lazyFilePath is null || lazyLoaded)
-            {
-                return;
-            }
-
-            lazyLoaded = true;
-            if (lazyCompressed)
-            {
-                if (RimWorld.Engine.TextureLibrary.TryLoadCompressedPayload(lazyFilePath, out int w, out int h, out byte[] data,
-                    out int format, out int mipLevels, out int swizzle) && w == width && h == height)
-                {
-                    compressedData = data;
-                    compressedFormat = format;
-                    compressedMipLevels = mipLevels;
-                    compressedSwizzle = swizzle;
-                    cpuFallbackPath = lazyResourcePath;
-                }
-            }
-            else if (RimWorld.Engine.TextureLibrary.TryLoadRgbaFile(lazyFilePath, out int w, out int h, out byte[] rgba) && w == width && h == height)
-            {
-                rawData = rgba;
-            }
         }
 
         public void SetAliasData(int width, int height, int sourceId)
@@ -394,14 +320,11 @@ namespace UnityEngine
             compressedData = null;
             rawData = null;
             cpuFallbackPath = null;
-            lazyFilePath = null;
-            lazyLoaded = false;
             pixels = null;
         }
 
         public byte[] GetRgbaData()
         {
-            EnsureLazyLoaded();
             if (rawData is not null && pixels is null)
             {
                 return rawData;
@@ -420,6 +343,11 @@ namespace UnityEngine
 
             rawData = data;
             return data;
+        }
+
+        internal void SetMipmapped(bool value)
+        {
+            mipmapped = value;
         }
 
         public void Apply()
@@ -443,16 +371,6 @@ namespace UnityEngine
             {
                 RimWorld.Engine.Engine.RegisterTextureAlias(GetHashCode(), width, height, aliasSourceId,
                     wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point, mipmapped);
-                MarkSourceKey();
-                return;
-            }
-
-            if (lazyFilePath is not null && !lazyLoaded)
-            {
-                RimWorld.Engine.Engine.RegisterLazyTexture(GetHashCode(), width, height, lazyFilePath, lazyCompressed,
-                    compressedFormat, compressedMipLevels, compressedSwizzle,
-                    wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point, mipmapped);
-                MarkSourceKey();
                 return;
             }
 
@@ -460,7 +378,6 @@ namespace UnityEngine
             {
                 RimWorld.Engine.Engine.RegisterTextureCompressed(GetHashCode(), width, height, compressedData, compressedFormat, compressedMipLevels, compressedSwizzle,
                     wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point, mipmapped);
-                MarkSourceKey();
                 return;
             }
 
@@ -475,18 +392,6 @@ namespace UnityEngine
                 RimWorld.Engine.Engine.RegisterTexture(GetHashCode(), width, height, rgba,
                     wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point, mipmapped);
             }
-
-            MarkSourceKey();
-        }
-
-        private void MarkSourceKey()
-        {
-            string key = sourceKey;
-            if (string.IsNullOrEmpty(key))
-            {
-                key = "n:" + (name ?? "") + ":" + width + "x" + height + ":" + formatValue;
-            }
-            RimWorld.Engine.Engine.SetTextureSourceKey(GetHashCode(), key);
         }
 
         private float[] GetRgFloatData()
@@ -512,8 +417,6 @@ namespace UnityEngine
             compressedData = null;
             cpuFallbackPath = null;
             aliasSourceId = -1;
-            lazyFilePath = null;
-            lazyLoaded = false;
             pixels = null;
         }
 
@@ -529,8 +432,6 @@ namespace UnityEngine
             compressedData = null;
             cpuFallbackPath = null;
             aliasSourceId = -1;
-            lazyFilePath = null;
-            lazyLoaded = false;
             pixels = null;
         }
 
@@ -631,7 +532,6 @@ namespace UnityEngine
 
         private void EnsurePixels()
         {
-            EnsureLazyLoaded();
             if (pixels is null && compressedData is not null && rawData is null && !string.IsNullOrEmpty(cpuFallbackPath)
                 && RimWorld.Engine.TextureLibrary.TryLoad(cpuFallbackPath, out int fallbackWidth, out int fallbackHeight, out byte[] fallbackRgba)
                 && fallbackWidth == width && fallbackHeight == height)

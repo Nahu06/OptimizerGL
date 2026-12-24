@@ -82,4 +82,4 @@ En `data/logs/compatibility.log` (errores de versión/huella/parches), `data/log
 
 ## ¿Cómo uso el AppImage?
 
-Ejecutalo con permisos de ejecución (`chmod +x OptimizerGL-0.2.0-x86_64.AppImage`) y abrilo con doble clic o desde terminal. El launcher usa `${XDG_DATA_HOME:-$HOME/.local/share}/OptimizerGL` para `assets/`, `data/` y `config/`; podés cambiarlo con `OPTIMIZERGL_PORTABLE_ROOT=/ruta/portable`. No requiere .NET instalado. Si tu sistema no tiene FUSE, usá `./OptimizerGL-0.2.0-x86_64.AppImage --appimage-extract-and-run`. Ver [`empaquetado.md`](empaquetado.md).
+Ejecutalo con permisos de ejecución (`chmod +x OptimizerGL-0.3.2-x86_64.AppImage`) y abrilo con doble clic o desde terminal. El launcher usa `${XDG_DATA_HOME:-$HOME/.local/share}/OptimizerGL` para `assets/`, `data/` y `config/`; podés cambiarlo con `OPTIMIZERGL_PORTABLE_ROOT=/ruta/portable`. No requiere .NET instalado. Si tu sistema no tiene FUSE, usá `./OptimizerGL-0.3.2-x86_64.AppImage --appimage-extract-and-run`. Ver [`empaquetado.md`](empaquetado.md).

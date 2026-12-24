@@ -879,6 +879,7 @@ public static class Program
         TextureLibrary.Root = paths.TexturesDir;
         TextLibrary.Root = paths.TextsDir;
         SoundLibrary.Root = paths.SoundsDir;
+        SoundLibrary.DlcRoot = paths.DlcSoundsDir;
         EngineHost.GameDataPath = Path.Combine(gameDir, "Data");
         EngineHost.FontsPath = paths.FontsDir;
         EngineHost.LogPath = Path.Combine(paths.LogsDir, "runtime.log");
@@ -1301,7 +1302,6 @@ public static class Program
             glGraphics?.Height ?? EngineHost.ScreenHeight, glGraphics?.GlSampleCount ?? 0,
             glGraphics?.GlRequestedSampleCount ?? 0);
         PerformanceDiagnostics.WriteSample(EngineHost.ActiveSceneName, ReadGameTicks(assembly), true);
-        GlGraphics.LogAtlasCacheSummary();
         PerformanceDiagnostics.Stop();
 
         string artifacts = paths.LogsDir;

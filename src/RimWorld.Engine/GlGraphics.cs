@@ -863,7 +863,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
 
         var info = Engine.GetTexture(id);
-        if (info is null || (info.Rgba is null && info.CompressedData is null && info.AliasId < 0 && info.LazyPath is null) || info.Width <= 0 || info.Height <= 0)
+        if (info is null || (info.Rgba is null && info.CompressedData is null && info.AliasId < 0) || info.Width <= 0 || info.Height <= 0)
         {
             return -1;
         }
@@ -898,7 +898,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
         if (info.GlId >= 0)
         {
-            if (info.Dirty || info.SamplingDirty || info.AtlasBaseOnly)
+            if (info.Dirty || info.SamplingDirty)
             {
                 GL.BindTexture(TextureTarget.Texture2D, info.GlId);
                 textureBound = true;
@@ -910,7 +910,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 ApplyTextureSampling(info);
                 info.Dirty = false;
                 info.SamplingDirty = false;
-                info.AtlasBaseOnly = false;
             }
             return info.GlId;
         }
@@ -950,30 +949,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private static void UploadTextureData(Engine.TextureInfo info)
     {
         long uploadStart = PerformanceDiagnostics.BeginTimedOperation();
-        if (info.LazyPath is not null)
-        {
-            if (info.LazyCompressed)
-            {
-                if (TextureLibrary.TryLoadCompressedPayload(info.LazyPath, out _, out _, out byte[] lazyData, out int lazyFormat, out int lazyMips, out int lazySwizzle))
-                {
-                    info.CompressedData = lazyData;
-                    info.CompressedFormat = lazyFormat;
-                    info.MipLevels = lazyMips;
-                    info.CompressedSwizzle = lazySwizzle;
-                }
-            }
-            else if (TextureLibrary.TryLoadRgbaFile(info.LazyPath, out _, out _, out byte[] lazyRgba))
-            {
-                info.Rgba = lazyRgba;
-            }
-
-            info.LazyPath = null;
-            if (info.Rgba is null && info.CompressedData is null)
-            {
-                info.Rgba = new byte[info.Width * info.Height * 4];
-            }
-        }
-
         if (info.CompressedData is not null)
         {
             int blockBytes = info.CompressedFormat == TextureLibrary.CompressedFormatBc4Unorm ? 8 : 16;
