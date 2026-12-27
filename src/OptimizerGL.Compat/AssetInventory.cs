@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,6 +9,17 @@ public sealed class AssetInventoryStats
 {
     public long Count { get; set; }
     public long Bytes { get; set; }
+    public Dictionary<string, string> Files { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed class AssetCollision
+{
+    public string Path { get; set; } = "";
+    public string KeptArchive { get; set; } = "";
+    public string DisplacedArchive { get; set; } = "";
+    public string DisplacedPath { get; set; } = "";
+    public string KeptHash { get; set; } = "";
+    public string DisplacedHash { get; set; } = "";
 }
 
 public sealed class CompatibilityManifest
@@ -21,6 +34,7 @@ public sealed class CompatibilityManifest
     public List<string> Dlc { get; set; } = new();
     public List<string> MissingDlc { get; set; } = new();
     public Dictionary<string, AssetInventoryStats> Assets { get; set; } = new(StringComparer.Ordinal);
+    public List<AssetCollision> Collisions { get; set; } = new();
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -49,6 +63,14 @@ public sealed class CompatibilityManifest
             manifest.Dlc ??= new List<string>();
             manifest.MissingDlc ??= new List<string>();
             manifest.Assets ??= new Dictionary<string, AssetInventoryStats>(StringComparer.Ordinal);
+            manifest.Collisions ??= new List<AssetCollision>();
+            foreach (AssetInventoryStats stats in manifest.Assets.Values)
+            {
+                if (stats is not null)
+                {
+                    stats.Files ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                }
+            }
             return manifest;
         }
         catch (Exception exception)
@@ -62,6 +84,7 @@ public sealed class CompatibilityManifest
 public static class AssetInventory
 {
     public static readonly string[] Categories = { "textures", "ddsOriginals", "sounds", "soundsDlc", "texts", "fonts" };
+    private static readonly ConcurrentDictionary<string, CachedFileHash> FileHashes = new(StringComparer.Ordinal);
 
     public static Dictionary<string, AssetInventoryStats> Compute(string assetsDir)
     {
@@ -91,6 +114,44 @@ public static class AssetInventory
             {
                 return $"{category}: manifiesto={expectedCount} archivos/{expectedBytes} bytes, real={actualCount} archivos/{actualBytes} bytes";
             }
+
+            Dictionary<string, string> expectedFiles = expectedStats?.Files;
+            Dictionary<string, string> actualFiles = actualStats?.Files;
+            if (expectedFiles is null || expectedFiles.Count == 0)
+            {
+                if (expectedCount > 0)
+                {
+                    return $"{category}: manifiesto sin hashes por archivo";
+                }
+
+                continue;
+            }
+
+            if (actualFiles is null)
+            {
+                return $"{category}: no se pudieron leer los hashes reales";
+            }
+
+            foreach (var pair in expectedFiles)
+            {
+                if (!actualFiles.TryGetValue(pair.Key, out string actualHash))
+                {
+                    return $"{category}: falta archivo {pair.Key}";
+                }
+
+                if (!string.Equals(pair.Value, actualHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"{category}: hash distinto en {pair.Key}";
+                }
+            }
+
+            foreach (string actualFile in actualFiles.Keys)
+            {
+                if (!expectedFiles.ContainsKey(actualFile))
+                {
+                    return $"{category}: archivo extra {actualFile}";
+                }
+            }
         }
         if (expected != null)
         {
@@ -114,8 +175,23 @@ public static class AssetInventory
         }
         try
         {
-            foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            var files = new List<string>(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories));
+            files.Sort(StringComparer.Ordinal);
+            var hashes = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+            Parallel.ForEach(files, file =>
             {
+                try
+                {
+                    string relative = Path.GetRelativePath(path, file).Replace('\\', '/');
+                    hashes[relative] = GetFileHash(file);
+                }
+                catch
+                {
+                }
+            });
+            foreach (string file in files)
+            {
+                string relative = Path.GetRelativePath(path, file).Replace('\\', '/');
                 stats.Count++;
                 try
                 {
@@ -124,11 +200,40 @@ public static class AssetInventory
                 catch
                 {
                 }
+
+                if (hashes.TryGetValue(relative, out string hash))
+                {
+                    stats.Files[relative] = hash;
+                }
             }
         }
         catch
         {
         }
         return stats;
+    }
+
+    private static string GetFileHash(string path)
+    {
+        string full = Path.GetFullPath(path);
+        FileInfo info = new(full);
+        long length = info.Length;
+        long ticks = info.LastWriteTimeUtc.Ticks;
+        if (FileHashes.TryGetValue(full, out CachedFileHash cached) && cached.Length == length && cached.LastWriteTicks == ticks)
+        {
+            return cached.Sha256;
+        }
+
+        using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024);
+        string hex = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        FileHashes[full] = new CachedFileHash { Length = length, LastWriteTicks = ticks, Sha256 = hex };
+        return hex;
+    }
+
+    private sealed class CachedFileHash
+    {
+        public long Length { get; set; }
+        public long LastWriteTicks { get; set; }
+        public string Sha256 { get; set; } = "";
     }
 }

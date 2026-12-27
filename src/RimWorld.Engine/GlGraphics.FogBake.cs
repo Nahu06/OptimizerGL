@@ -13,8 +13,7 @@ public sealed partial class GlGraphics
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BAKE_FOG"), "on", StringComparison.OrdinalIgnoreCase);
     private static readonly bool BakeTileLegacyBlend = string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BAKE_TILE_BLEND"), "legacy", StringComparison.OrdinalIgnoreCase);
-    private static readonly bool AdditiveAlphaEnabled = !string.Equals(
-        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_ADDITIVE_ALPHA"), "off", StringComparison.OrdinalIgnoreCase);
+    private static readonly bool AdditiveAlphaEnabled = MeshShaderSources.IsOptIn("RIMWORLD_OPENGL_ADDITIVE_ALPHA");
     private readonly List<MeshDrawItem> fogBakeReturnScratch = new();
     private bool fogBakeRegistered;
     private bool fogBakeHasBake;
@@ -313,6 +312,7 @@ public sealed partial class GlGraphics
         quad.Uvs2 = Array.Empty<float>();
         quad.TextureId = FogBakeTargetId;
         quad.TerrainMode = 6;
+        quad.CullMode = MeshDrawItem.CullNone;
         quad.CameraPass = 2;
         quad.RenderQueue = original.RenderQueue;
         quad.DepthTest = original.DepthTest;

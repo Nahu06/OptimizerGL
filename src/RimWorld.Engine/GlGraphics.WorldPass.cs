@@ -57,35 +57,55 @@ public sealed partial class GlGraphics
         return terrainMode is 1 or 2 or 3 or 4 or 5 or 7 or 8 or 9 or 10 or 11 or 12 or 56 or 57;
     }
 
-    private static bool ShouldCullWorldItem(MeshDrawItem item)
+    private static bool ShouldCullWorldItem(MeshDrawItem item, int effectiveCameraPass)
     {
-        return WorldCullEnabled
-            && item.CameraPass == 1
-            && item.RenderTargetTextureId < 0
-            && IsOriginalWorldCullMode(item.TerrainMode);
+        if (item.CullMode == MeshDrawItem.CullNone || item.RenderTargetTextureId >= 0)
+        {
+            return false;
+        }
+
+        if (effectiveCameraPass == 2)
+        {
+            // El map pass también respeta el cull declarado por el shader.
+            return true;
+        }
+
+        if (effectiveCameraPass != 1 || !WorldCullEnabled)
+        {
+            return false;
+        }
+
+        // Conserva el comportamiento legacy del world pass para los modos
+        // originales; Front y None se respetan explicitamente.
+        return item.CullMode != MeshDrawItem.CullBack || IsOriginalWorldCullMode(item.TerrainMode);
     }
 
-    private void UpdateWorldCullState(MeshDrawItem item, ref bool? cullState)
+    private void UpdateWorldCullState(MeshDrawItem item, int effectiveCameraPass, ref int cullModeState, ref int frontFaceState)
     {
         LogWorldPassOptionsOnce();
-        bool cull = ShouldCullWorldItem(item);
-        if (cullState == cull)
+        bool cull = ShouldCullWorldItem(item, effectiveCameraPass);
+        int mode = cull ? item.CullMode == MeshDrawItem.CullFront ? 1 : 0 : -1;
+        FrontFaceDirection front = effectiveCameraPass == 1 && WorldCullFrontCcw
+            ? FrontFaceDirection.Ccw
+            : FrontFaceDirection.Cw;
+        if (cullModeState == mode && frontFaceState == (int)front)
         {
             return;
         }
 
-        if (cull)
-        {
-            GL.Enable(EnableCap.CullFace);
-            GL.CullFace(TriangleFace.Back);
-            GL.FrontFace(WorldCullFrontCcw ? FrontFaceDirection.Ccw : FrontFaceDirection.Cw);
-        }
-        else
+        if (!cull)
         {
             GL.Disable(EnableCap.CullFace);
         }
+        else
+        {
+            GL.Enable(EnableCap.CullFace);
+            GL.CullFace(mode == 1 ? TriangleFace.Front : TriangleFace.Back);
+            GL.FrontFace(front);
+        }
 
-        cullState = cull;
+        cullModeState = mode;
+        frontFaceState = (int)front;
     }
 
     private bool ShouldSkipWorldItem(MeshDrawItem item)

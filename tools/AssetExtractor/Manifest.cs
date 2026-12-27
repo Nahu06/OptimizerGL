@@ -1,17 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OptimizerGL.Compat;
 
 namespace OptimizerGL.AssetExtractor;
 
-public sealed class AssetStats
-{
-    public long Count { get; set; }
-    public long Bytes { get; set; }
-}
-
 public sealed class ExtractionManifest
 {
-    public int Schema { get; set; } = 1;
+    public int Schema { get; set; } = CompatibilityCatalog.ManifestSchema;
     public string EngineVersion { get; set; }
     public string ExtractorVersion { get; set; }
     public string GameVersion { get; set; }
@@ -20,7 +15,8 @@ public sealed class ExtractionManifest
     public string ExtractedAt { get; set; }
     public List<string> Dlc { get; set; } = new();
     public List<string> MissingDlc { get; set; } = new();
-    public Dictionary<string, AssetStats> Assets { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, AssetInventoryStats> Assets { get; set; } = new(StringComparer.Ordinal);
+    public List<AssetCollision> Collisions { get; set; } = new();
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -38,7 +34,23 @@ public sealed class ExtractionManifest
         try
         {
             string json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<ExtractionManifest>(json, SerializerOptions);
+            ExtractionManifest manifest = JsonSerializer.Deserialize<ExtractionManifest>(json, SerializerOptions);
+            if (manifest is null)
+            {
+                return null;
+            }
+            manifest.Dlc ??= new List<string>();
+            manifest.MissingDlc ??= new List<string>();
+            manifest.Assets ??= new Dictionary<string, AssetInventoryStats>(StringComparer.Ordinal);
+            manifest.Collisions ??= new List<AssetCollision>();
+            foreach (AssetInventoryStats stats in manifest.Assets.Values)
+            {
+                if (stats is not null)
+                {
+                    stats.Files ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                }
+            }
+            return manifest;
         }
         catch
         {
@@ -54,23 +66,8 @@ public sealed class ExtractionManifest
         File.Move(temp, path, true);
     }
 
-    public bool MatchesCounts(Dictionary<string, AssetStats> actual)
+    public bool Matches(Dictionary<string, AssetInventoryStats> actual)
     {
-        if (Assets is null || actual is null)
-        {
-            return false;
-        }
-        foreach (var pair in actual)
-        {
-            if (!Assets.TryGetValue(pair.Key, out AssetStats recorded))
-            {
-                return false;
-            }
-            if (recorded.Count != pair.Value.Count || recorded.Bytes != pair.Value.Bytes)
-            {
-                return false;
-            }
-        }
-        return true;
+        return string.IsNullOrEmpty(AssetInventory.DescribeMismatch(Assets, actual));
     }
 }

@@ -4,7 +4,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión objetivo actual | **RimWorld 1.7.5028 rev893** |
+| Versión objetivo actual | **RimWorld 1.7.5041 rev1065** |
 | Archivo de referencia | `Version.txt` de la copia del usuario |
 | Runtime | .NET 10 + OpenGL (Linux como plataforma inicial) |
 | Estado | En desarrollo; sin release pública |
@@ -26,29 +26,29 @@ OptimizerGL está acoplado a los internals de esta versión: carga `Assembly-CSh
 
 El extractor (fase 2) calcula y guarda una huella determinista de la copia elegida; la fase 4 comparte la misma función (`src/OptimizerGL.Compat`) y valida versión, manifiesto, huella, DLC y conteos de assets tanto en el launcher como en el motor antes de arrancar:
 
-1. Leer `Version.txt` (texto normalizado, por ejemplo `1.7.5028 rev893`) y exigir que coincida con la versión soportada.
+1. Leer `Version.txt` (texto normalizado, por ejemplo `1.7.5041 rev1065`) y exigir que coincida con la versión soportada.
 2. Calcular SHA-256 de `Assembly-CSharp.dll`.
 3. Calcular SHA-256 de `Assets.zip` de Core, de cada DLC encontrado (`Data/<DLC>/Assets.zip`) y de `RimWorld*_Data/resources.assets` si existe.
 4. Combinar todo con el esquema del extractor en `gameFingerprint` y guardar en `assets/manifest.json`:
 
 ```json
 {
-  "schema": 1,
-  "engineVersion": "0.3.2",
-  "extractorVersion": "2",
-  "gameVersion": "1.7.5028 rev893",
-  "gameFingerprint": "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350",
+  "schema": 2,
+  "engineVersion": "0.4.0",
+  "extractorVersion": "3",
+  "gameVersion": "1.7.5041 rev1065",
+  "gameFingerprint": "sha256:57af756efd13916a0c9fb9a90e7af39e3613f43717ea5af73ba20e65880588ba",
   "sourceGameDir": "/ruta/elegida/por/el/usuario",
-  "extractedAt": "2026-12-23T22:20:24Z",
+  "extractedAt": "<fecha-de-extracción>",
   "dlc": ["Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"],
   "missingDlc": [],
   "assets": {
-    "textures": { "count": 8727, "bytes": 0 },
-    "ddsOriginals": { "count": 8717, "bytes": 0 },
-    "sounds": { "count": 2437, "bytes": 0 },
-    "soundsDlc": { "count": 3733, "bytes": 0 },
-    "texts": { "count": 10, "bytes": 0 },
-    "fonts": { "count": 4, "bytes": 0 }
+    "textures": { "count": 8732, "bytes": 320950586 },
+    "ddsOriginals": { "count": 8722, "bytes": 815829146 },
+    "sounds": { "count": 2437, "bytes": 143310089 },
+    "soundsDlc": { "count": 3733, "bytes": 227095834 },
+    "texts": { "count": 10, "bytes": 2771482 },
+    "fonts": { "count": 4, "bytes": 3514156 }
   }
 }
 ```
@@ -58,7 +58,7 @@ Notas:
 - `sourceGameDir` es informativo y puede contener una ruta personal; el manifiesto local no se publica. Si se comparte un log o manifiesto, sanitizar rutas.
 - `missingDlc` lista los DLC oficiales no encontrados; la huella incluye solo los DLC presentes, por lo que dos instalaciones con DLC distintos tienen huellas distintas.
 - El extractor ya rechaza versiones no soportadas antes de escribir (código 2) y `--verify` compara manifiesto, huella y conteos/tamaños de assets.
-- El launcher clasifica la versión detectada contra el catálogo embebido `launcher/OptimizerGL.Launcher/versions.json` y solo habilita **Jugar** cuando `CompatibilityValidator` confirma versión soportada, manifiesto schema 1, extractor 2, DLC coincidentes, huella actual = huella del manifiesto = huella verificada en el catálogo y conteos de assets correctos. El motor repite la misma validación al arrancar y sale con código 2 si falla, sin tocar Prefs/saves.
+- El launcher clasifica la versión detectada contra el catálogo embebido `launcher/OptimizerGL.Launcher/versions.json` y solo habilita **Jugar** cuando `CompatibilityValidator` confirma versión soportada, manifiesto schema 2, extractor 3, DLC coincidentes, huella actual = huella del manifiesto = huella verificada en el catálogo y conteos de assets correctos. El motor repite la misma validación al arrancar y sale con código 2 si falla, sin tocar Prefs/saves.
 - La matriz completa, códigos de error y recuperación están en [`compatibilidad.md`](compatibilidad.md).
 - El extractor no guarda hashes por archivo individual; los conteos por carpeta detectan faltantes o cambios de tamaño. Se podrán añadir hashes por archivo en una versión futura del manifiesto (`schema`).
 
@@ -68,12 +68,12 @@ El launcher (fase 3) ya incluye un catálogo versionado embebido en `launcher/Op
 
 | gameVersion | Estado del catálogo | Color en la UI | Notas |
 |---|---|---|---|
-| 1.7.5028 rev893 | verificada | Verde `#3FB950` | Versión de desarrollo actual; única aceptada por el extractor y el motor |
+| 1.7.5041 rev1065 | catalogada / pendiente validación | Verde `#3FB950` | Única versión soportada; requiere validación visual y de rendimiento |
 | 1.7.x (otra build) | nueva / sin probar | Amarillo `#D29922` | Clasificación dinámica; no se arranca hasta validarla |
 | 1.6.4871 rev586 y otras líneas | no compatible | Rojo `#F85149` | Versión conocida como incompatible |
 | 1.8+ y builds `dev`/`beta`/`preview`/`rc` | en desarrollo | Gris `#8B949E` | Versión futura o en desarrollo |
 
-La tabla estricta de la fase 4 incluye la huella verificada de `1.7.5028 rev893` con los 5 DLC (`sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350`). Otra build `1.7.x` queda en amarillo, `1.6.x` en rojo, `1.8+`/dev en gris; una copia `1.7.5028 rev893` con huella o combinación de DLC no catalogada se rechaza con `compat.fingerprint_unverified`. Ver [`compatibilidad.md`](compatibilidad.md) y [`launcher.md`](launcher.md) para la pestaña **Versiones**.
+La tabla estricta de la fase 4 incluye la huella verificada de `1.7.5041 rev1065` con los 5 DLC (`sha256:57af756efd13916a0c9fb9a90e7af39e3613f43717ea5af73ba20e65880588ba`). Otra build `1.7.x` queda en amarillo, `1.6.x` en rojo, `1.8+`/dev en gris; una copia `1.7.5041 rev1065` con huella o combinación de DLC no catalogada se rechaza con `compat.fingerprint_unverified`. Ver [`compatibilidad.md`](compatibilidad.md) y [`launcher.md`](launcher.md) para la pestaña **Versiones**.
 
 ## 5. Comportamiento ante una actualización de RimWorld
 
@@ -121,7 +121,7 @@ Reglas:
 
 ## 9. Actualizaciones del launcher
 
-- El launcher expone su versión SemVer actual (`0.3.2` en `OptimizerGLLauncher.csproj`) y consulta la última release pública de GitHub (`Nahu06/OptimizerGL`).
+- El launcher expone su versión SemVer actual (`0.3.8` en `OptimizerGLLauncher.csproj`) y consulta la última release pública de GitHub (`Nahu06/OptimizerGL`).
 - Si hay una versión mayor, pregunta con **Actualizar / Ignorar / Más tarde**; **Ignorar** recuerda la versión en `config/launcher.json` para no volver a preguntar automáticamente por ella.
 - El paquete de actualización debe llamarse `OptimizerGL-launcher-<versión>.zip`/`.tar.gz` y publicar SHA-256 (`digest` de GitHub o asset `.sha256`); se verifica antes de extraer, se respalda el launcher anterior en `data/updates/backups/` y se aplica al cerrar el launcher.
 - Los assets del juego, partidas, Prefs, mods y configuración no se incluyen ni se modifican en la actualización del launcher. El empaquetado/actualización conjunta con motor y extractor se definirá en la fase 5.

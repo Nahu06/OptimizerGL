@@ -21,6 +21,7 @@ public sealed class ZipReader : IDisposable
     private const uint EndOfCentralDirectorySignature = 0x06054b50;
     private const uint CentralDirectorySignature = 0x02014b50;
     private const uint LocalHeaderSignature = 0x04034b50;
+    private static readonly uint[] Crc32Table = BuildCrc32Table();
     private readonly FileStream stream;
     private readonly string path;
     private readonly List<ZipEntryInfo> entries = new();
@@ -68,6 +69,7 @@ public sealed class ZipReader : IDisposable
             {
                 throw new InvalidDataException($"tamaño almacenado inválido en {entry.Name}");
             }
+            VerifyCrc(entry, compressed);
             return compressed;
         }
 
@@ -77,6 +79,7 @@ public sealed class ZipReader : IDisposable
             using var deflate = new DeflateStream(input, CompressionMode.Decompress);
             byte[] result = new byte[entry.UncompressedSize];
             ReadExact(deflate, result, 0, result.Length);
+            VerifyCrc(entry, result);
             return result;
         }
 
@@ -89,6 +92,7 @@ public sealed class ZipReader : IDisposable
                 throw new InvalidDataException($"tamaño zstd inválido en {entry.Name}");
             }
             unpacked.CopyTo(result);
+            VerifyCrc(entry, result);
             return result;
         }
 
@@ -103,7 +107,7 @@ public sealed class ZipReader : IDisposable
 
     public static bool IsSafeRelativePath(string pathValue)
     {
-        if (string.IsNullOrWhiteSpace(pathValue))
+        if (string.IsNullOrWhiteSpace(pathValue) || pathValue.Contains('\0'))
         {
             return false;
         }
@@ -124,6 +128,40 @@ public sealed class ZipReader : IDisposable
             }
         }
         return true;
+    }
+
+    private static void VerifyCrc(ZipEntryInfo entry, byte[] data)
+    {
+        uint actual = ComputeCrc32(data);
+        if (actual != entry.Crc32)
+        {
+            throw new InvalidDataException($"CRC32 inválido en {entry.Name}: esperado 0x{entry.Crc32:X8}, real 0x{actual:X8}");
+        }
+    }
+
+    private static uint ComputeCrc32(byte[] data)
+    {
+        uint crc = 0xFFFFFFFFu;
+        for (int i = 0; i < data.Length; i++)
+        {
+            crc = Crc32Table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+        }
+        return ~crc;
+    }
+
+    private static uint[] BuildCrc32Table()
+    {
+        var table = new uint[256];
+        for (uint i = 0; i < 256; i++)
+        {
+            uint value = i;
+            for (int bit = 0; bit < 8; bit++)
+            {
+                value = (value & 1) != 0 ? 0xEDB88320u ^ (value >> 1) : value >> 1;
+            }
+            table[i] = value;
+        }
+        return table;
     }
 
     private void ReadCentralDirectory()
@@ -196,6 +234,11 @@ public sealed class ZipReader : IDisposable
             }
 
             string name = Encoding.UTF8.GetString(nameBytes).Replace('\\', '/');
+            string safeCandidate = name.EndsWith("/", StringComparison.Ordinal) ? name[..^1] : name;
+            if (!IsSafeRelativePath(safeCandidate))
+            {
+                throw new InvalidDataException($"ruta ZIP insegura en {path}: '{name}'");
+            }
             long compSize = compressedSize;
             long uncompSize = uncompressedSize;
             long localHeader = localOffset;

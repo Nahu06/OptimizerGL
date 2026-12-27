@@ -14,6 +14,7 @@ internal enum MeshUniformSlot
     SunEnabled,
     BackgroundEnabled,
     MainTexSt,
+    FlipTextureST,
     AlphaCutoff,
     ColorTwo,
     EffectParams,

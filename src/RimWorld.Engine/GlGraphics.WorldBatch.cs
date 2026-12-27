@@ -199,7 +199,11 @@ public sealed partial class GlGraphics
             || item.Glow != 0
             || item.RenderQueue != 3510
             || !item.DepthTest
-            || item.DepthWrite)
+            || item.DepthWrite
+            || item.CullMode != MeshDrawItem.CullBack
+            || !item.FlipTextureST
+            || item.TextureWrapOverrides is not null
+            || !string.IsNullOrEmpty(item.KeywordVariant))
         {
             return false;
         }

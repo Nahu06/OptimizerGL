@@ -26,6 +26,14 @@ namespace Waylith
             }
         }
 
+        // rev1065 distinguish logical and physical sizes in this overload.  The
+        // headless backend has no window or DPI transform yet; keep the same
+        // screen-size contract and implement the window transform in phase 5.
+        public static void SetResolution(int width, int height, bool inPixels)
+        {
+            SetResolution(width, height);
+        }
+
         public static int TargetFrameRate => RimWorld.Engine.Engine.TargetFrameRate;
 
         public static MonitorInfo[] Monitors => monitors;

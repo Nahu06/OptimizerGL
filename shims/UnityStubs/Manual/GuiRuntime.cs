@@ -77,6 +77,11 @@ namespace UnityEngine
         }
         public int fontSize { get; set; } = 14;
         public FontStyle fontStyle { get; set; } = FontStyle.Normal;
+        public int FontIndex => font?.GameFontIndex ?? 1;
+        public RectOffset padding { get; set; } = new RectOffset();
+        public RectOffset margin { get; set; } = new RectOffset();
+        public RectOffset border { get; set; } = new RectOffset();
+        public RectOffset overflow { get; set; } = new RectOffset();
         public Vector2 contentOffset { get; set; }
         public bool richText { get; set; }
         public bool stretchWidth { get; set; } = true;
@@ -109,6 +114,10 @@ namespace UnityEngine
             font = other.font;
             fontSize = other.fontSize;
             fontStyle = other.fontStyle;
+            padding = other.padding;
+            margin = other.margin;
+            border = other.border;
+            overflow = other.overflow;
             contentOffset = other.contentOffset;
             richText = other.richText;
             stretchWidth = other.stretchWidth;
@@ -259,7 +268,7 @@ namespace UnityEngine
     {
         private const int FirstControlId = 1000;
         private static int nextControlId = FirstControlId;
-        private static readonly Dictionary<int, object> states = new();
+        private static readonly Dictionary<(Type, int), object> states = new();
         private static readonly Dictionary<int, string> controlNames = new();
         private static readonly Dictionary<string, int> nameControls = new(StringComparer.Ordinal);
         private static string pendingControlName = "";
@@ -410,14 +419,20 @@ namespace UnityEngine
 
         public static object GetStateObject(Type type, int controlID)
         {
-            if (states.TryGetValue(controlID, out object value) && type.IsInstanceOfType(value))
+            var key = (type, controlID);
+            if (states.TryGetValue(key, out object value) && type.IsInstanceOfType(value))
             {
                 return value;
             }
 
             value = Activator.CreateInstance(type);
-            states[controlID] = value;
+            states[key] = value;
             return value;
+        }
+
+        public static object QueryStateObject(Type type, int controlID)
+        {
+            return states.TryGetValue((type, controlID), out object value) ? value : null;
         }
     }
 
@@ -524,21 +539,16 @@ namespace UnityEngine
 
             if (matrix.m01 != 0f || matrix.m10 != 0f)
             {
-                Engine.Graphics.DrawUiQuad(texture, -1, 0, TransformQuad(position), u0, v0, u1, v1, rgba, 0xFFFFFFFFu, 0xFFFFFFFFu);
+                Vector2 p0 = GUIUtility.GUIToScreenPoint(new Vector2(position.x, position.y));
+                Vector2 p1 = GUIUtility.GUIToScreenPoint(new Vector2(position.xMax, position.y));
+                Vector2 p2 = GUIUtility.GUIToScreenPoint(new Vector2(position.xMax, position.yMax));
+                Vector2 p3 = GUIUtility.GUIToScreenPoint(new Vector2(position.x, position.yMax));
+                Engine.Graphics.DrawUiQuad(texture, -1, 0, p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y, u0, v0, u1, v1, rgba, 0xFFFFFFFFu, 0xFFFFFFFFu);
                 return;
             }
 
             Rect applied = Apply(position);
             Engine.Graphics.DrawTexture(texture, applied.x, applied.y, applied.width, applied.height, u0, v0, u1, v1, rgba);
-        }
-
-        internal static float[] TransformQuad(Rect r)
-        {
-            Vector2 p0 = GUIUtility.GUIToScreenPoint(new Vector2(r.x, r.y));
-            Vector2 p1 = GUIUtility.GUIToScreenPoint(new Vector2(r.xMax, r.y));
-            Vector2 p2 = GUIUtility.GUIToScreenPoint(new Vector2(r.xMax, r.yMax));
-            Vector2 p3 = GUIUtility.GUIToScreenPoint(new Vector2(r.x, r.yMax));
-            return new[] { p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y };
         }
 
         private static Rect hotRect;

@@ -20,12 +20,24 @@ public interface IGraphics
     void BlitToRenderTarget(int targetTextureId, int texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint rgba)
     {
     }
-    void DrawUiQuad(int texture, int maskTexture, int uiMode, float[] corners, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
+    bool BlitToRenderTargetAndWait(int targetTextureId, int texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint rgba)
     {
-        float minX = Math.Min(Math.Min(corners[0], corners[2]), Math.Min(corners[4], corners[6]));
-        float maxX = Math.Max(Math.Max(corners[0], corners[2]), Math.Max(corners[4], corners[6]));
-        float minY = Math.Min(Math.Min(corners[1], corners[3]), Math.Min(corners[5], corners[7]));
-        float maxY = Math.Max(Math.Max(corners[1], corners[3]), Math.Max(corners[5], corners[7]));
+        return false;
+    }
+    bool BlitFramebuffer(int sourceId, int targetId)
+    {
+        return false;
+    }
+    Task<byte[]> ReadTexturePixelsAsync(int textureId)
+    {
+        return Task.FromResult<byte[]>(null);
+    }
+    void DrawUiQuad(int texture, int maskTexture, int uiMode, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
+    {
+        float minX = Math.Min(Math.Min(x0, x1), Math.Min(x2, x3));
+        float maxX = Math.Max(Math.Max(x0, x1), Math.Max(x2, x3));
+        float minY = Math.Min(Math.Min(y0, y1), Math.Min(y2, y3));
+        float maxY = Math.Max(Math.Max(y0, y1), Math.Max(y2, y3));
         DrawTexture(texture, minX, minY, maxX - minX, maxY - minY, u0, v0, u1, v1, vColor);
     }
     void DrawText(string text, float x, float y, float width, float height, string fontName, int fontSize, uint rgba, int alignment, bool wordWrap, bool richText = false, int fontStyle = 0, uint baseStyleRgba = 0xFFFFFFFF, float textScale = 1f);

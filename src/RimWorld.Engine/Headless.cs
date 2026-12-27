@@ -114,6 +114,11 @@ public sealed class HeadlessGraphics : IGraphics
         EngineMeshQueue.Return(items);
     }
 
+    public Task<byte[]> ReadTexturePixelsAsync(int textureId)
+    {
+        return Task.FromResult(Engine.GetTexture(textureId)?.Rgba);
+    }
+
     public void Dump(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");

@@ -1,4 +1,5 @@
 using System.Reflection;
+using OptimizerGL.Compat;
 
 namespace OptimizerGL.Launcher;
 
@@ -34,29 +35,11 @@ public static class LauncherPaths
     public static void Initialize()
     {
         string envRoot = Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE_ROOT");
-        if (!string.IsNullOrWhiteSpace(envRoot) && Directory.Exists(envRoot))
+        if (!string.IsNullOrWhiteSpace(envRoot) && !Directory.Exists(envRoot))
         {
-            SetRoot(envRoot);
-            return;
+            envRoot = null;
         }
-        string start = Path.GetFullPath(AppContext.BaseDirectory);
-        DirectoryInfo dir = new(start);
-        for (int i = 0; i < 8 && dir is not null; i++)
-        {
-            if (IsRepoRoot(dir.FullName) || IsPackagedRoot(dir.FullName))
-            {
-                SetRoot(dir.FullName);
-                return;
-            }
-            dir = dir.Parent;
-        }
-        string cwd = Directory.GetCurrentDirectory();
-        if (IsRepoRoot(cwd) || IsPackagedRoot(cwd))
-        {
-            SetRoot(cwd);
-            return;
-        }
-        SetRoot(start);
+        SetRoot(PortablePaths.ResolvePortableRoot(envRoot, AppContext.BaseDirectory, Directory.GetCurrentDirectory(), preferCwdWhenNoMarker: true));
     }
 
     private static void SetRoot(string root)

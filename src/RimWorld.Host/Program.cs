@@ -72,6 +72,10 @@ public static class Program
         {
             Console.WriteLine($"[compat][warn] {warning}");
         }
+        if (args.Contains("--modtest"))
+        {
+            return ModTest(paths, args);
+        }
         return Run(paths, args, compatibility);
     }
 
@@ -126,9 +130,26 @@ public static class Program
         }
     }
 
-    private static bool TruePrefix(ref bool __result)
+    private static int mainThreadId;
+
+    private static void InitializeUnityCompatRuntime()
     {
-        __result = true;
+        var core = Waylith.Runtime.WaylithRuntime.Current;
+        string logDirectory = Path.GetDirectoryName(EngineHost.ConsoleLogPath) ?? EngineHost.PersistentDataPath;
+        core.ConfigurePaths(
+            EngineHost.DataPath,
+            EngineHost.PersistentDataPath,
+            EngineHost.TemporaryCachePath,
+            logDirectory,
+            EngineHost.CachePath);
+        mainThreadId = Environment.CurrentManagedThreadId;
+        core.App.MainThreadId = mainThreadId;
+        _ = new Waylith.UnityCompat.UnityRuntime(core);
+    }
+
+    private static bool MainThreadPrefix(ref bool __result)
+    {
+        __result = Environment.CurrentManagedThreadId == mainThreadId;
         return false;
     }
 
@@ -147,6 +168,59 @@ public static class Program
     {
         EngineHost.Log.Message("[msg] " + __0);
         return true;
+    }
+
+    private static bool steamLibChecked;
+    private static bool steamLibMissing;
+
+    private static bool SkipSteamInitIfLibMissing()
+    {
+        if (!steamLibChecked)
+        {
+            steamLibChecked = true;
+            steamLibMissing = !SteamApi64Present();
+            if (steamLibMissing)
+            {
+                Console.WriteLine("[steam] steam_api64 no encontrado en la copia; Steam queda inactivo");
+            }
+        }
+
+        return !steamLibMissing;
+    }
+
+    private static bool SteamApi64Present()
+    {
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddDir(string dir)
+        {
+            if (!string.IsNullOrEmpty(dir))
+            {
+                dirs.Add(dir);
+            }
+        }
+
+        AddDir(AppContext.BaseDirectory);
+        AddDir(Directory.GetCurrentDirectory());
+        string location = gameAssemblyRef?.Location;
+        if (!string.IsNullOrEmpty(location))
+        {
+            string dir = Path.GetDirectoryName(Path.GetFullPath(location));
+            for (int i = 0; i < 4 && !string.IsNullOrEmpty(dir); i++)
+            {
+                AddDir(dir);
+                dir = Path.GetDirectoryName(dir);
+            }
+        }
+
+        foreach (string dir in dirs)
+        {
+            if (File.Exists(Path.Combine(dir, "steam_api64.so")) || File.Exists(Path.Combine(dir, "libsteam_api64.so")))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool SkipScreenshotTakerWhenNoKeyPrefs()
@@ -182,8 +256,11 @@ public static class Program
         return true;
     }
 
+    private static bool modTestHadErrors;
+
     private static bool LogGameError(string __0)
     {
+        modTestHadErrors = true;
         EngineHost.Log.Message("[gamelog-error] " + __0);
         return true;
     }
@@ -200,6 +277,7 @@ public static class Program
     }
 
     private static Assembly gameAssemblyRef;
+    private static string isolatedModsFolder;
     private static MethodInfo startupLongEventWaitingGetter;
     private static MethodInfo startupWorldSelectedGetter;
     private static bool startupMenuMarked;
@@ -276,6 +354,9 @@ public static class Program
     private static FieldInfo terrainOccupancyIntVecZField;
     private static readonly bool RenderThreadDisabled = string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_RENDER_THREAD"), "0", StringComparison.Ordinal);
+    private static readonly bool GuiDiagnosticsEnabled = string.Equals(
+        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_GUI_DIAGNOSTICS"), "1", StringComparison.Ordinal);
+    private static int guiDiagnosticPasses;
     private static Type terrainOccupancyIntVec3Type;
     private static object terrainOccupancyBuildingCategory;
 
@@ -446,9 +527,10 @@ public static class Program
         field.SetValue(target, dictionary);
     }
 
-    private static bool ApplyPatches(Assembly assembly, string logDirectory = null)
+    private static bool ApplyPatches(Assembly assembly, string logDirectory = null, string isolatedMods = null)
     {
         gameAssemblyRef = assembly;
+        isolatedModsFolder = isolatedMods;
         PatchAudit.Reset();
         try
         {
@@ -457,7 +539,15 @@ public static class Program
             var unityData = assembly.GetType("Verse.UnityData");
             var mainThreadProperty = unityData?.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
                 .FirstOrDefault(property => property.Name == "IsInMainThread");
-            PatchAudit.Patch(harmony, PatchRequirement.Critical, "unity-main-thread", "Verse.UnityData.IsInMainThread", unityData, mainThreadProperty?.GetMethod, prefix: ProgramPrefix(nameof(TruePrefix)));
+            mainThreadId = Environment.CurrentManagedThreadId;
+            PatchAudit.Patch(harmony, PatchRequirement.Critical, "unity-main-thread", "Verse.UnityData.IsInMainThread", unityData, mainThreadProperty?.GetMethod, prefix: ProgramPrefix(nameof(MainThreadPrefix)));
+
+            if (!string.IsNullOrEmpty(isolatedModsFolder))
+            {
+                var filePaths = assembly.GetType("Verse.GenFilePaths");
+                var getOrCreateModsFolder = filePaths?.GetMethod("GetOrCreateModsFolder", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                PatchAudit.Patch(harmony, PatchRequirement.Critical, "isolated-mods-folder", "Verse.GenFilePaths.GetOrCreateModsFolder", filePaths, getOrCreateModsFolder, prefix: ProgramPrefix(nameof(IsolatedModsFolderPrefix)));
+            }
 
             var dictSetterType = assembly.GetType("Verse.DirectXmlToObjectNew");
             var createDict = dictSetterType?.GetMethods(BindingFlags.NonPublic | BindingFlags.Static)
@@ -489,6 +579,11 @@ public static class Program
                 var getter = keyBindingDef?.GetMethod(getterName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                 PatchAudit.Patch(harmony, PatchRequirement.Critical, "keybinding-" + getterName, "Verse.KeyBindingDef." + getterName, keyBindingDef, getter, prefix: ProgramPrefix(nameof(GuardKeyBinding)));
             }
+
+            var steamManager = assembly.GetType("Verse.Steam.SteamManager");
+            var steamInit = steamManager?.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+                .FirstOrDefault(m => m.Name == "InitIfNeeded" && m.GetParameters().Length == 0);
+            PatchAudit.Patch(harmony, PatchRequirement.Optional, "steam-init-skip-without-lib", "Verse.Steam.SteamManager.InitIfNeeded", steamManager, steamInit, prefix: ProgramPrefix(nameof(SkipSteamInitIfLibMissing)));
 
             var screenshotTaker = assembly.GetType("Verse.ScreenshotTaker");
             var screenshotUpdate = screenshotTaker?.GetMethods(BindingFlags.Public | BindingFlags.Instance)
@@ -532,6 +627,28 @@ public static class Program
         PatchAudit.WriteReport(logDirectory);
         Console.WriteLine($"[compat] patches applied={PatchAudit.AppliedCount} missing={PatchAudit.MissingCount} failed={PatchAudit.FailedCount} critical_failures={(PatchAudit.HasCriticalFailure ? "yes" : "no")}");
         return !PatchAudit.HasCriticalFailure;
+    }
+
+    private static bool IsolatedModsFolderPrefix(string folderName, ref string __result)
+    {
+        if (!string.Equals(folderName, "Mods", StringComparison.Ordinal) || string.IsNullOrEmpty(isolatedModsFolder))
+        {
+            return true;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(isolatedModsFolder);
+        }
+        catch (Exception exception)
+        {
+            EngineHost.Log.Exception(exception);
+        }
+
+        // No caer al mods folder de la instalación: una falla debe ser visible,
+        // no hacer que el juego cargue mods ajenos al runtime aislado.
+        __result = isolatedModsFolder;
+        return false;
     }
 
     private static HarmonyMethod ProgramPrefix(string methodName)
@@ -829,6 +946,112 @@ public static class Program
         return 0;
     }
 
+    private static void MountModFolders(HostPaths paths)
+    {
+        try
+        {
+            string configPath = Path.Combine(paths.DataDir, "Config", "ModsConfig.xml");
+            if (!File.Exists(configPath))
+            {
+                return;
+            }
+
+            var doc = new System.Xml.XmlDocument();
+            doc.Load(configPath);
+            var active = doc.DocumentElement?.SelectSingleNode("activeMods");
+            if (active is null)
+            {
+                return;
+            }
+
+            var roots = new List<string>();
+            // Si existe un Mods junto al runtime, el prueba está completamente
+            // aislado: no se montan assets de la instalación original ni de Steam.
+            string isolatedMods = Path.Combine(paths.DataDir, "Mods");
+            bool hasIsolatedMods = Directory.Exists(isolatedMods);
+            if (hasIsolatedMods)
+            {
+                roots.Add(isolatedMods);
+            }
+            else
+            {
+                string gameMods = Path.Combine(paths.GameDir, "Mods");
+                if (Directory.Exists(gameMods))
+                {
+                    roots.Add(gameMods);
+                }
+
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                foreach (string workshop in new[]
+                {
+                    Path.Combine(userProfile, ".steam", "steamapps", "workshop", "content", "294100"),
+                    Path.Combine(userProfile, ".local", "share", "Steam", "steamapps", "workshop", "content", "294100")
+                })
+                {
+                    if (Directory.Exists(workshop))
+                    {
+                        roots.Add(workshop);
+                    }
+                }
+            }
+
+            var foldersByPackage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string root in roots)
+            {
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    string packageId = ReadModPackageId(dir);
+                    if (!string.IsNullOrEmpty(packageId) && !foldersByPackage.ContainsKey(packageId))
+                    {
+                        foldersByPackage[packageId] = dir;
+                    }
+                }
+            }
+
+            var mounted = new List<string>();
+            foreach (System.Xml.XmlNode node in active.ChildNodes)
+            {
+                string id = node.InnerText?.Trim();
+                if (string.IsNullOrEmpty(id) || id.StartsWith("ludeon.", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (foldersByPackage.TryGetValue(id, out string folder))
+                {
+                    UnityStubs.ContentPacks.MountLoadFolder(folder);
+                    mounted.Add(id);
+                }
+            }
+
+            EngineHost.Log.Message($"[mods] carpetas montadas: {mounted.Count} ({string.Join(", ", mounted)})");
+        }
+        catch (Exception exception)
+        {
+            EngineHost.Log.Exception(exception);
+        }
+    }
+
+    private static string ReadModPackageId(string modDir)
+    {
+        try
+        {
+            string aboutPath = Path.Combine(modDir, "About", "About.xml");
+            if (!File.Exists(aboutPath))
+            {
+                return null;
+            }
+
+            var doc = new System.Xml.XmlDocument();
+            doc.Load(aboutPath);
+            return doc.DocumentElement?.SelectSingleNode("packageId")?.InnerText?.Trim();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static (int Width, int Height, bool Fullscreen) ReadInitialWindowSettings(string persistent)
     {
         int width = 1600;
@@ -862,6 +1085,262 @@ public static class Program
         return (width, height, fullscreen);
     }
 
+    private static int ModTest(HostPaths paths, string[] args)
+    {
+        modTestHadErrors = false;
+        EngineHost.DataPath = paths.DataPath;
+        EngineHost.PersistentDataPath = paths.DataDir;
+        EngineHost.CachePath = paths.CacheDir;
+        EngineHost.AssetsPath = paths.AssetsDir;
+        EngineHost.TemporaryCachePath = paths.TempDir;
+        EngineHost.ConsoleLogPath = Path.Combine(paths.LogsDir, "Player.log");
+        EngineHost.LogPath = Path.Combine(paths.LogsDir, "modtest-runtime.log");
+        EngineHost.GameDataPath = Path.Combine(paths.GameDir, "Data");
+        EngineHost.FontsPath = Path.Combine(paths.AssetsDir, "fonts");
+        TextureLibrary.Root = paths.TexturesDir;
+        TextLibrary.Root = paths.TextsDir;
+        SoundLibrary.Root = paths.SoundsDir;
+        SoundLibrary.DlcRoot = paths.DlcSoundsDir;
+        InitializeUnityCompatRuntime();
+        string skipAccessChecks = AppContext.GetData("WaylithClr.SkipAccessChecks")?.ToString() ?? "<no>";
+        string allowInitOnlyStaticWrites = AppContext.GetData("WaylithClr.AllowInitOnlyStaticWrites")?.ToString() ?? "<no>";
+        Console.WriteLine($"[modtest][runtime] WaylithClr.SkipAccessChecks={skipAccessChecks}; WaylithClr.AllowInitOnlyStaticWrites={allowInitOnlyStaticWrites}");
+        EngineHost.Headless = true;
+        EngineHost.Graphics = new HeadlessGraphics();
+        EngineHost.Audio = new HeadlessAudio();
+        Directory.CreateDirectory(paths.LogsDir);
+        MountModFolders(paths);
+
+        var context = LoadDefaultContext(paths.ManagedDir, AppContext.BaseDirectory);
+        var assembly = context.LoadFromAssemblyPath(paths.TargetAssembly);
+        var core = context.LoadFromAssemblyName(new AssemblyName("UnityStubs"));
+        Console.WriteLine($"[modtest] host UnityStubs={typeof(UnityStubs.ContentPacks).Assembly.Location}");
+        Console.WriteLine($"[modtest] game UnityStubs={core.Location} context={AssemblyLoadContext.GetLoadContext(core)?.Name}");
+
+        string isolatedMods = Path.Combine(paths.DataDir, "Mods");
+        if (!ApplyPatches(assembly, paths.LogsDir, Directory.Exists(isolatedMods) ? isolatedMods : null))
+        {
+            return 4;
+        }
+
+        try
+        {
+            Type initializer = assembly.GetType("Verse.UnityDataInitializer");
+            initializer?.GetMethod("CopyUnityData", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+        }
+        catch (Exception exception)
+        {
+            ModTestException("UnityDataInitializer.CopyUnityData", exception);
+        }
+
+        try
+        {
+            Type prefs = assembly.GetType("Verse.Prefs");
+            prefs?.GetMethod("Init", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+            Console.WriteLine("[modtest] Prefs.Init returned");
+        }
+        catch (Exception exception)
+        {
+            ModTestException("Prefs.Init", exception);
+        }
+
+        ModTestField(assembly, "Verse.UnityData", "dataPath");
+        ModTestField(assembly, "Verse.UnityData", "persistentDataPath");
+        ModTestField(assembly, "Verse.UnityData", "platform");
+        ModTestProperty(assembly, "Verse.GenFilePaths", "SaveDataFolderPath");
+        ModTestProperty(assembly, "Verse.GenFilePaths", "ConfigFolderPath");
+        ModTestProperty(assembly, "Verse.GenFilePaths", "ModsFolderPath");
+        ModTestProperty(assembly, "Verse.GenFilePaths", "OfficialModsFolderPath");
+        ModTestProperty(assembly, "Verse.GenFilePaths", "ModsConfigFilePath");
+
+        try
+        {
+            Type lister = assembly.GetType("Verse.ModLister");
+            var mods = lister?.GetProperty("AllInstalledMods", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as System.Collections.IEnumerable;
+            int count = 0;
+            if (mods is not null)
+            {
+                foreach (object mod in mods)
+                {
+                    count++;
+                    string package = mod.GetType().GetProperty("PackageId")?.GetValue(mod)?.ToString();
+                    string root = mod.GetType().GetProperty("RootDir")?.GetValue(mod)?.ToString();
+                    object active = mod.GetType().GetProperty("Active")?.GetValue(mod);
+                    Console.WriteLine($"[modtest] installed[{count}] package={package} active={active} root={root}");
+                }
+            }
+            Console.WriteLine($"[modtest] installedCount={count}");
+        }
+        catch (Exception exception)
+        {
+            ModTestException("ModLister.AllInstalledMods", exception);
+        }
+
+        if (args.Contains("--modload") || args.Contains("--modasm"))
+        {
+            bool assemblyOnly = args.Contains("--modasm");
+            try
+            {
+                Type manager = assembly.GetType("Verse.LoadedModManager");
+                if (assemblyOnly)
+                {
+                    manager?.GetMethod("InitializeMods", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+                    var runningMods = manager?.GetField("runningMods", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as System.Collections.IEnumerable;
+                    if (runningMods is not null)
+                    {
+                        foreach (object modPack in runningMods)
+                        {
+                            object handler = modPack.GetType().GetField("assemblies")?.GetValue(modPack);
+                            handler?.GetType().GetMethod("ReloadAll", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.Invoke(handler, null);
+                        }
+                    }
+                    manager?.GetMethod("CreateModClasses", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.Invoke(null, null);
+                    ModTestRunningClasses(manager);
+                    Console.WriteLine("[modtest] InitializeMods/ReloadAll/CreateModClasses returned");
+                }
+                else
+                {
+                    ModTestRunPlayLoad(assembly);
+                }
+            }
+            catch (Exception exception)
+            {
+                ModTestException(assemblyOnly ? "LoadedModManager assembly-only" : "Verse.PlayDataLoader.DoPlayLoad", exception);
+            }
+
+            foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies()
+                .Where(a => !a.IsDynamic)
+                .OrderBy(a => a.FullName, StringComparer.Ordinal))
+            {
+                string modMarker = $"{Path.DirectorySeparatorChar}Mods{Path.DirectorySeparatorChar}";
+                if (loaded.Location.Contains(modMarker, StringComparison.OrdinalIgnoreCase) ||
+                    loaded.FullName?.Contains("Harmony", StringComparison.OrdinalIgnoreCase) == true ||
+                    loaded.FullName?.Contains("Lunar", StringComparison.OrdinalIgnoreCase) == true ||
+                    loaded.FullName?.Contains("MapPreview", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    Console.WriteLine($"[modtest] assembly={loaded.FullName} location={loaded.Location} context={AssemblyLoadContext.GetLoadContext(loaded)?.Name}");
+                }
+            }
+        }
+
+        if (args.Contains("--modload") && modTestHadErrors)
+        {
+            Console.WriteLine("[modtest] resultado=fallido; no equivale a compatibilidad de mods");
+            return 5;
+        }
+
+        return 0;
+    }
+
+    private static void ModTestRunPlayLoad(Assembly assembly)
+    {
+        Type longEventHandler = assembly.GetType("Verse.LongEventHandler", throwOnError: true);
+        Type queuedLongEvent = assembly.GetType("Verse.LongEventHandler+QueuedLongEvent", throwOnError: true);
+        MethodInfo doPlayLoad = assembly.GetType("Verse.PlayDataLoader", throwOnError: true)
+            ?.GetMethod("DoPlayLoad", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException("Verse.PlayDataLoader.DoPlayLoad");
+        Action playLoad = (Action)Delegate.CreateDelegate(typeof(Action), doPlayLoad);
+
+        object queuedEvent = Activator.CreateInstance(queuedLongEvent)
+            ?? throw new InvalidOperationException("No se pudo crear QueuedLongEvent");
+        queuedLongEvent.GetField("eventAction")?.SetValue(queuedEvent, playLoad);
+        queuedLongEvent.GetField("eventTextKey")?.SetValue(queuedEvent, null);
+        queuedLongEvent.GetField("eventText")?.SetValue(queuedEvent, "ModTest");
+        queuedLongEvent.GetField("alreadyDisplayed")?.SetValue(queuedEvent, true);
+        queuedLongEvent.GetField("canEverUseStandardWindow")?.SetValue(queuedEvent, true);
+        queuedLongEvent.GetField("doAsynchronously")?.SetValue(queuedEvent, false);
+        queuedLongEvent.GetField("showExtraUIInfo")?.SetValue(queuedEvent, true);
+        queuedLongEvent.GetField("forceHideUI")?.SetValue(queuedEvent, false);
+
+        FieldInfo currentEvent = longEventHandler.GetField("currentEvent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingFieldException("Verse.LongEventHandler.currentEvent");
+        MethodInfo updateSynchronous = longEventHandler.GetMethod("UpdateCurrentSynchronousEvent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new MissingMethodException("Verse.LongEventHandler.UpdateCurrentSynchronousEvent");
+        currentEvent.SetValue(null, queuedEvent);
+        try
+        {
+            object[] updateArgs = { false };
+            updateSynchronous.Invoke(null, updateArgs);
+            Console.WriteLine($"[modtest] PlayDataLoader.DoPlayLoad returned; sceneChanged={updateArgs[0]}");
+        }
+        finally
+        {
+            currentEvent.SetValue(null, null);
+        }
+
+        var eventQueue = longEventHandler.GetField("eventQueue", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as System.Collections.ICollection;
+        var deferred = longEventHandler.GetField("toExecuteWhenFinished", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as System.Collections.ICollection;
+        Console.WriteLine($"[modtest] longEventQueue={eventQueue?.Count ?? -1} deferredActions={deferred?.Count ?? -1}");
+        ModTestRunningClasses(assembly.GetType("Verse.LoadedModManager"));
+    }
+
+    private static void ModTestField(Assembly assembly, string typeName, string fieldName)
+    {
+        try
+        {
+            Type type = assembly.GetType(typeName);
+            object value = type?.GetField(fieldName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+            Console.WriteLine($"[modtest] {typeName}.{fieldName}={value ?? "<null>"}");
+        }
+        catch (Exception exception)
+        {
+            ModTestException(typeName + "." + fieldName, exception);
+        }
+    }
+
+    private static void ModTestProperty(Assembly assembly, string typeName, string propertyName)
+    {
+        try
+        {
+            Type type = assembly.GetType(typeName);
+            object value = type?.GetProperty(propertyName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+            Console.WriteLine($"[modtest] {typeName}.{propertyName}={value ?? "<null>"}");
+        }
+        catch (Exception exception)
+        {
+            ModTestException(typeName + "." + propertyName, exception);
+        }
+    }
+
+    private static void ModTestRunningClasses(Type manager)
+    {
+        try
+        {
+            var classes = manager?.GetField("runningModClasses", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) as System.Collections.IDictionary;
+            Console.WriteLine($"[modtest] runningModClasses={classes?.Count ?? -1}");
+            if (classes is null)
+            {
+                return;
+            }
+
+            foreach (System.Collections.DictionaryEntry entry in classes)
+            {
+                Type type = entry.Key as Type;
+                Console.WriteLine($"[modtest] modClass={type?.FullName} instance={(entry.Value is null ? "null" : "created")}");
+                var harmonyField = type?.GetField("harmonyInstance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (harmonyField is not null)
+                {
+                    Console.WriteLine($"[modtest] harmonyInstance={harmonyField.GetValue(null) ?? "null"}");
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            ModTestException("LoadedModManager.runningModClasses", exception);
+        }
+    }
+
+    private static void ModTestException(string stage, Exception exception)
+    {
+        modTestHadErrors = true;
+        if (exception is TargetInvocationException invocation && invocation.InnerException is not null)
+        {
+            exception = invocation.InnerException;
+        }
+        Console.WriteLine($"[modtest][error] {stage}: {exception}");
+        EngineHost.Log.Exception(exception);
+    }
+
     private static int Run(HostPaths paths, string[] args, CompatibilityCheckResult compatibility)
     {
         int frames = paths.Frames;
@@ -880,9 +1359,11 @@ public static class Program
         TextLibrary.Root = paths.TextsDir;
         SoundLibrary.Root = paths.SoundsDir;
         SoundLibrary.DlcRoot = paths.DlcSoundsDir;
+        MountModFolders(paths);
         EngineHost.GameDataPath = Path.Combine(gameDir, "Data");
         EngineHost.FontsPath = paths.FontsDir;
         EngineHost.LogPath = Path.Combine(paths.LogsDir, "runtime.log");
+        InitializeUnityCompatRuntime();
         Directory.CreateDirectory(paths.LogsDir);
         paths.Print();
         Console.WriteLine($"[compat] cache={runtimeCacheDir}");
@@ -929,12 +1410,13 @@ public static class Program
         EngineHost.Headless = headless;
         Console.WriteLine($"cargando {target} ({(headless ? "headless" : "opengl")})");
 
-        var context = new GameLoadContext(managed, AppContext.BaseDirectory);
+        var context = LoadDefaultContext(managed, AppContext.BaseDirectory);
         var assembly = context.LoadFromAssemblyPath(target);
         StartupProfiler.Mark("assembly-loaded");
 
         InitEventReflection(context);
-        if (!ApplyPatches(assembly, paths.LogsDir))
+        string isolatedMods = Path.Combine(paths.DataDir, "Mods");
+        if (!ApplyPatches(assembly, paths.LogsDir, Directory.Exists(isolatedMods) ? isolatedMods : null))
         {
             Console.Error.WriteLine("[compat][error] compat.patch_failed: fallaron parches Harmony críticos; revisá data/logs/patches.log");
             AppendCompatibilityLog(paths, "compat.patch_failed", "Fallaron parches Harmony críticos; revisá data/logs/patches.log.");
@@ -1050,6 +1532,10 @@ public static class Program
             destroyMethod = objectTickType?.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .FirstOrDefault(m => m.Name == "Destroy" && m.GetParameters().Length == 1);
         }
+
+        Type atlasManagerType = assembly.GetType("Verse.GlobalTextureAtlasManager");
+        FieldInfo staticAtlasesField = atlasManagerType?.GetField("staticTextureAtlases", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo drainCacheWritesMethod = atlasManagerType?.GetMethod("DrainCacheWrites", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
 
         string currentScene = "Entry";
         int lastSceneLoadCounter = EngineHost.SceneLoadCounter;
@@ -1256,6 +1742,21 @@ public static class Program
             }
 
             graphics.Present();
+            if (paths.BakeCache && TryGetBakedAtlasCount(staticAtlasesField, out int bakedPages))
+            {
+                try
+                {
+                    drainCacheWritesMethod?.Invoke(null, null);
+                }
+                catch (Exception exception)
+                {
+                    EngineHost.Log.Exception(exception);
+                }
+
+                Console.WriteLine($"[bakecache] done pages={bakedPages}");
+                break;
+            }
+
             MarkStartupSceneReady(assembly, currentScene);
             phaseStarted = PerformanceDiagnostics.BeginTimedOperation();
             if (headless)
@@ -1319,6 +1820,9 @@ public static class Program
             EngineHost.Log.Exception(exception);
         }
 
+        // Drains jobs antes de disposing audio/gráficos; ProcessExit queda como
+        // respaldo para salidas abruptas.
+        Unity.Jobs.JobScheduler.Shutdown();
         EngineHost.Audio?.Dispose();
 
         if (graphics is IDisposable disposable)
@@ -1335,6 +1839,24 @@ public static class Program
 
         Environment.Exit(0);
         return 0;
+    }
+
+    private static bool TryGetBakedAtlasCount(FieldInfo staticAtlasesField, out int count)
+    {
+        count = 0;
+        try
+        {
+            if (staticAtlasesField?.GetValue(null) is System.Collections.ICollection baked)
+            {
+                count = baked.Count;
+                return count > 0;
+            }
+        }
+        catch
+        {
+        }
+
+        return false;
     }
 
     private static int? ReadGameTicks(Assembly assembly)
@@ -1404,9 +1926,6 @@ public static class Program
         {
             var addComponent = gameObject.GetType().GetMethod("AddComponent", new[] { typeof(Type) });
             object component = addComponent?.Invoke(gameObject, new object[] { componentType });
-            var awake = componentType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .FirstOrDefault(m => m.Name == "Awake" && m.GetParameters().Length == 0);
-            awake?.Invoke(component, null);
             Console.WriteLine($"[setup] componente {typeName} agregado");
         }
         catch (Exception exception)
@@ -1491,6 +2010,44 @@ public static class Program
         resetGroupMethod?.Invoke(null, null);
     }
 
+    private static void DumpGuiDiagnostics(string typeName, MethodInfo onGui, object root)
+    {
+        if (!GuiDiagnosticsEnabled)
+        {
+            return;
+        }
+        int pass = ++guiDiagnosticPasses;
+        if (pass > 40)
+        {
+            return;
+        }
+        try
+        {
+            var assembly = root.GetType().Assembly;
+            var handler = assembly.GetType("Verse.LongEventHandler");
+            object current = handler?.GetField("currentEvent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+            string longEvent = "null";
+            if (current is not null)
+            {
+                var type = current.GetType();
+                object already = type.GetField("alreadyDisplayed")?.GetValue(current);
+                object canStandard = type.GetField("canEverUseStandardWindow")?.GetValue(current);
+                object text = type.GetField("eventText")?.GetValue(current);
+                object useStandard = type.GetProperty("UseStandardWindow", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(current);
+                longEvent = $"already={already}, canStandard={canStandard}, useStandard={useStandard}, text={text}";
+            }
+            object currentUiEvent = currentEventProperty?.GetValue(null);
+            string eventType = currentUiEvent is null
+                ? "null"
+                : $"{currentUiEvent.GetType().GetProperty("type")?.GetValue(currentUiEvent)}/{currentUiEvent.GetType().GetProperty("rawType")?.GetValue(currentUiEvent)}";
+            Console.WriteLine($"[gui-diag] #{pass} {typeName} onGui={(onGui is null ? "null" : onGui.DeclaringType.FullName)} event={eventType} long={longEvent}");
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine($"[gui-diag] error: {exception}");
+        }
+    }
+
     private static void RunGuiPass(MethodInfo onGui, object root, string typeName, int button = 0, (float X, float Y) delta = default, string keyName = null, int clickCount = 1, char character = '\0')
     {
         ResetGroups();
@@ -1527,6 +2084,7 @@ public static class Program
         }
 
         processPendingWindowsMethod?.Invoke(null, null);
+        DumpGuiDiagnostics(typeName, onGui, root);
     }
 
     private static void SetCurrentEvent(string typeName, int button = 0, (float X, float Y) delta = default, string keyName = null, int clickCount = 1, char character = '\0')
@@ -1576,7 +2134,7 @@ public static class Program
     private static int DiffTest(string gameDir, string managed)
     {
         string target = Path.Combine(managed, "Assembly-CSharp.dll");
-        var context = new GameLoadContext(managed, AppContext.BaseDirectory);
+        var context = LoadDefaultContext(managed, AppContext.BaseDirectory);
         var assembly = context.LoadFromAssemblyPath(target);
         ApplyPatches(assembly);
         var setterType = assembly.GetType("Verse.DirectXmlToObjectNew");
@@ -1610,7 +2168,7 @@ public static class Program
     private static int Dump(HostPaths paths, string[] args)
     {
         string target = paths.TargetAssembly;
-        var context = new GameLoadContext(paths.ManagedDir, AppContext.BaseDirectory);
+        var context = LoadDefaultContext(paths.ManagedDir, AppContext.BaseDirectory);
         var assembly = context.LoadFromAssemblyPath(target);
         EngineHost.DataPath = paths.DataPath;
         EngineHost.PersistentDataPath = paths.DataDir;
@@ -1642,66 +2200,81 @@ public static class Program
         return 0;
     }
 
-    private sealed class GameLoadContext : AssemblyLoadContext
+    private static AssemblyLoadContext LoadDefaultContext(string gameManaged, string shimDirectory)
     {
-        private readonly string gameManaged;
-        private readonly string shimDirectory;
-
-        public GameLoadContext(string gameManaged, string shimDirectory)
-            : base("rimworld", isCollectible: false)
+        var context = AssemblyLoadContext.Default;
+        context.Resolving += (sender, name) =>
         {
-            this.gameManaged = gameManaged;
-            this.shimDirectory = shimDirectory;
-        }
-
-        protected override Assembly Load(AssemblyName assemblyName)
-        {
-            string name = assemblyName.Name ?? "";
-            if (name.StartsWith("RimWorld.", StringComparison.Ordinal))
+            string simpleName = name.Name ?? "";
+            bool framework = simpleName is "mscorlib" or "netstandard" or "System" or "System.Core" ||
+                simpleName.StartsWith("System.", StringComparison.Ordinal) ||
+                (simpleName.StartsWith("Microsoft.", StringComparison.Ordinal) &&
+                 !simpleName.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal));
+            var existing = context.Assemblies.FirstOrDefault(a =>
+                string.Equals(a.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase));
+            if (framework)
             {
-                return AssemblyLoadContext.Default.LoadFromAssemblyName(assemblyName);
+                return existing;
             }
 
-            if (name is "mscorlib" or "netstandard" or "System" or "System.Core" ||
-                name.StartsWith("System.", StringComparison.Ordinal))
+            if (existing is not null)
             {
-                return null;
+                return existing;
             }
 
-            string shim = Path.Combine(shimDirectory, name + ".dll");
+            string shim = Path.Combine(shimDirectory, simpleName + ".dll");
             if (File.Exists(shim))
             {
-                return LoadFromAssemblyPath(shim);
+                return context.LoadFromAssemblyPath(shim);
             }
 
-            if (name.StartsWith("Microsoft.Extensions", StringComparison.Ordinal))
+            if (simpleName.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal))
             {
-                string gameExtensions = Path.Combine(gameManaged, name + ".dll");
+                string gameExtensions = Path.Combine(gameManaged, simpleName + ".dll");
                 if (File.Exists(gameExtensions))
                 {
-                    return LoadFromAssemblyPath(gameExtensions);
+                    return context.LoadFromAssemblyPath(gameExtensions);
                 }
 
                 return null;
             }
 
-            if (name.StartsWith("Microsoft.", StringComparison.Ordinal))
+            if (simpleName.StartsWith("Microsoft.", StringComparison.Ordinal) ||
+                simpleName.StartsWith("Unity", StringComparison.Ordinal) ||
+                simpleName.StartsWith("TMPro", StringComparison.Ordinal))
             {
                 return null;
             }
 
-            if (name.StartsWith("Unity", StringComparison.Ordinal) || name.StartsWith("TMPro", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            string game = Path.Combine(gameManaged, name + ".dll");
+            string game = Path.Combine(gameManaged, simpleName + ".dll");
             if (File.Exists(game))
             {
-                return LoadFromAssemblyPath(game);
+                return context.LoadFromAssemblyPath(game);
             }
 
             return null;
-        }
+        };
+        AppDomain.CurrentDomain.AssemblyResolve += (_, resolveArgs) =>
+        {
+            if (string.IsNullOrEmpty(isolatedModsFolder))
+            {
+                return null;
+            }
+
+            string simpleName = new AssemblyName(resolveArgs.Name).Name ?? "";
+            if (simpleName is "mscorlib" or "netstandard" or "System" or "System.Core" ||
+                simpleName.StartsWith("System.", StringComparison.Ordinal) ||
+                (simpleName.StartsWith("Microsoft.", StringComparison.Ordinal) &&
+                 !simpleName.StartsWith("Microsoft.Extensions.", StringComparison.Ordinal)))
+            {
+                return null;
+            }
+
+            return AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly =>
+                !assembly.IsDynamic && string.IsNullOrEmpty(assembly.Location) &&
+                string.Equals(assembly.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase));
+        };
+        return context;
     }
+
 }

@@ -1,3 +1,5 @@
+using EngineTextureFormat = RimWorld.Engine.EngineTextureFormat;
+
 namespace UnityEngine
 {
     public class RenderTexture : Texture
@@ -10,6 +12,9 @@ namespace UnityEngine
 
         internal byte[] CpuPixels = Array.Empty<byte>();
         internal bool GpuBaked;
+
+        private static readonly object PoolSync = new();
+        private static readonly Dictionary<(int, int, int, RenderTextureFormat), Stack<RenderTexture>> TemporaryPool = new();
 
         internal void ReleaseCpuMemory()
         {
@@ -56,13 +61,21 @@ namespace UnityEngine
         }
 
         public RenderTextureFormat format => formatValue;
+        public int depth => depthValue;
         public bool enableRandomWrite { get; set; }
         public bool useMipMap { get; set; }
 
         public Experimental.Rendering.GraphicsFormat graphicsFormat
         {
             get => graphicsFormatValue;
-            set => graphicsFormatValue = value;
+            set
+            {
+                if (graphicsFormatValue != value)
+                {
+                    graphicsFormatValue = value;
+                    Register();
+                }
+            }
         }
 
         public RenderBuffer colorBuffer => new RenderBuffer { Owner = this };
@@ -95,45 +108,127 @@ namespace UnityEngine
 
         public static RenderTexture GetTemporary(int width, int height)
         {
-            var texture = new RenderTexture(width, height, 0, RenderTextureFormat.Default);
-            texture.Create();
-            return texture;
+            return RentTemporary(width, height, 0, RenderTextureFormat.Default);
         }
 
         public static RenderTexture GetTemporary(int width, int height, int depthBuffer)
         {
-            var texture = new RenderTexture(width, height, depthBuffer, RenderTextureFormat.Default);
-            texture.Create();
-            return texture;
+            return RentTemporary(width, height, depthBuffer, RenderTextureFormat.Default);
         }
 
         public static RenderTexture GetTemporary(int width, int height, int depthBuffer, RenderTextureFormat format)
         {
-            var texture = new RenderTexture(width, height, depthBuffer, format);
-            texture.Create();
-            return texture;
+            return RentTemporary(width, height, depthBuffer, format);
         }
 
         public static RenderTexture GetTemporary(int width, int height, int depthBuffer, RenderTextureFormat format, RenderTextureReadWrite readWrite)
         {
-            var texture = new RenderTexture(width, height, depthBuffer, format, readWrite);
-            texture.Create();
-            return texture;
+            return RentTemporary(width, height, depthBuffer, format);
         }
 
         public static RenderTexture GetTemporary(int width, int height, int depthBuffer, RenderTextureFormat format, RenderTextureReadWrite readWrite, int antiAliasing)
         {
-            var texture = new RenderTexture(width, height, depthBuffer, format, readWrite);
-            texture.Create();
-            return texture;
+            return RentTemporary(width, height, depthBuffer, format);
+        }
+
+        private static RenderTexture RentTemporary(int width, int height, int depth, RenderTextureFormat format)
+        {
+            var key = (width, height, depth, format);
+            lock (PoolSync)
+            {
+                if (TemporaryPool.TryGetValue(key, out Stack<RenderTexture> stack))
+                {
+                    while (stack.Count > 0)
+                    {
+                        var pooled = stack.Pop();
+                        if (pooled.IsDestroyedFlag)
+                        {
+                            continue;
+                        }
+
+                        pooled.GpuBaked = false;
+                        pooled.createdValue = true;
+                        pooled.graphicsFormatValue = Experimental.Rendering.GraphicsFormat.None;
+                        pooled.Allocate();
+                        if (pooled.CpuPixels.Length > 0)
+                        {
+                            Array.Clear(pooled.CpuPixels);
+                        }
+
+                        pooled.Register();
+                        return pooled;
+                    }
+                }
+            }
+
+            var created = new RenderTexture(width, height, depth, format);
+            created.Create();
+            return created;
         }
 
         public static void ReleaseTemporary(RenderTexture temp)
         {
+            if (temp is null || temp.IsDestroyedFlag)
+            {
+                return;
+            }
+
+            temp.createdValue = false;
+            temp.GpuBaked = false;
+            var key = (temp.width, temp.height, temp.depthValue, temp.formatValue);
+            temp.graphicsFormatValue = Experimental.Rendering.GraphicsFormat.None;
+            lock (PoolSync)
+            {
+                if (!TemporaryPool.TryGetValue(key, out Stack<RenderTexture> stack))
+                {
+                    stack = new Stack<RenderTexture>();
+                    TemporaryPool[key] = stack;
+                }
+
+                if (stack.Count < 4 && !stack.Contains(temp))
+                {
+                    stack.Push(temp);
+                }
+            }
         }
 
         internal void BlitFrom(Texture source)
         {
+            var graphics = RimWorld.Engine.Engine.Graphics;
+            bool sourceGpuBaked = source is RenderTexture sourceRenderTexture && sourceRenderTexture.GpuBaked;
+            if (source is not null && width > 0 && height > 0
+                && graphics is not null
+                && !RimWorld.Engine.Engine.Headless)
+            {
+                try
+                {
+                    bool blitted = false;
+                    if (source is RenderTexture srcRt && srcRt.width == width && srcRt.height == height)
+                    {
+                        blitted = graphics.BlitFramebuffer(srcRt.GetHashCode(), GetHashCode());
+                    }
+
+                    if (!blitted)
+                    {
+                        blitted = graphics.BlitToRenderTargetAndWait(GetHashCode(), source.GetHashCode(), 0, 0, width, height, 0, 0, 1, 1, 0xFFFFFFFFu);
+                    }
+
+                    if (blitted)
+                    {
+                        GpuBaked = true;
+                        createdValue = true;
+                        return;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    RimWorld.Engine.Engine.Log.Exception(exception);
+                }
+            }
+
+            // Un fallback CPU no debe heredar el estado de un bake GPU fallido.
+            GpuBaked = false;
+
             byte[] sourcePixels = null;
             int sourceWidth = 0;
             int sourceHeight = 0;
@@ -150,7 +245,36 @@ namespace UnityEngine
                 sourceHeight = renderTexture.height;
             }
 
-            if (sourcePixels is null || sourceWidth <= 0 || sourceHeight <= 0 || width <= 0 || height <= 0)
+            long requiredSourceBytes = sourceWidth > 0 && sourceHeight > 0
+                ? (long)sourceWidth * sourceHeight * 4
+                : 0;
+            if (sourceWidth > 0 && sourceHeight > 0 && graphics is not null
+                && !RimWorld.Engine.Engine.Headless
+                && (sourceGpuBaked || sourcePixels is null || sourcePixels.LongLength < requiredSourceBytes))
+            {
+                try
+                {
+                    // Si el source sólo existe en GPU, recuperar sus píxeles antes
+                    // de decidir si el fallback CPU puede copia-los con seguridad.
+                    byte[] gpuPixels = graphics.ReadTexturePixelsAsync(source.GetHashCode()).GetAwaiter().GetResult();
+                    sourcePixels = gpuPixels is not null && gpuPixels.LongLength >= requiredSourceBytes
+                        ? gpuPixels
+                        : null;
+                }
+                catch (Exception exception)
+                {
+                    RimWorld.Engine.Engine.Log.Exception(exception);
+                    sourcePixels = null;
+                }
+            }
+            else if (sourceGpuBaked)
+            {
+                // No copiar datos CPU viejos de una fuente que se liberó en GPU.
+                sourcePixels = null;
+            }
+
+            if (sourcePixels is null || sourceWidth <= 0 || sourceHeight <= 0 || width <= 0 || height <= 0
+                || sourcePixels.LongLength < requiredSourceBytes)
             {
                 return;
             }
@@ -174,6 +298,7 @@ namespace UnityEngine
                 }
             }
 
+            createdValue = true;
             Register();
         }
 
@@ -186,11 +311,87 @@ namespace UnityEngine
             }
         }
 
+        private EngineTextureFormat ResolveEngineFormat()
+        {
+            if (graphicsFormatValue != Experimental.Rendering.GraphicsFormat.None)
+            {
+                switch (graphicsFormatValue)
+                {
+                    case Experimental.Rendering.GraphicsFormat.R8G8B8A8_SRGB:
+                    case Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm:
+                        return EngineTextureFormat.Rgba8;
+                    case Experimental.Rendering.GraphicsFormat.B8G8R8A8_SRGB:
+                    case Experimental.Rendering.GraphicsFormat.B8G8R8A8_UNorm:
+                        return EngineTextureFormat.Bgra8;
+                    case Experimental.Rendering.GraphicsFormat.R32_SFloat:
+                        return EngineTextureFormat.RFloat;
+                    case Experimental.Rendering.GraphicsFormat.R32G32_SFloat:
+                        return EngineTextureFormat.RgFloat;
+                    case Experimental.Rendering.GraphicsFormat.R32G32B32A32_SFloat:
+                        return EngineTextureFormat.RgbaFloat;
+                    case Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat:
+                        return EngineTextureFormat.RgbaHalf;
+                    case Experimental.Rendering.GraphicsFormat.R16G16_SFloat:
+                        return EngineTextureFormat.RgHalf;
+                    case Experimental.Rendering.GraphicsFormat.R16_SFloat:
+                        return EngineTextureFormat.RHalf;
+                    case Experimental.Rendering.GraphicsFormat.R16G16B16A16_UNorm:
+                        return EngineTextureFormat.Rgba16;
+                    case Experimental.Rendering.GraphicsFormat.R16G16_UNorm:
+                        return EngineTextureFormat.Rg16;
+                    case Experimental.Rendering.GraphicsFormat.R16_UNorm:
+                        return EngineTextureFormat.R16;
+                    case Experimental.Rendering.GraphicsFormat.R8_UNorm:
+                        return EngineTextureFormat.R8;
+                    case Experimental.Rendering.GraphicsFormat.R8G8_UNorm:
+                        return EngineTextureFormat.Rg8;
+                    default:
+                        return EngineTextureFormat.Unknown;
+                }
+            }
+
+            switch (formatValue)
+            {
+                case RenderTextureFormat.ARGB32:
+                case RenderTextureFormat.Default:
+                    return EngineTextureFormat.Rgba8;
+                case RenderTextureFormat.BGRA32:
+                    return EngineTextureFormat.Bgra8;
+                case RenderTextureFormat.ARGBHalf:
+                case RenderTextureFormat.DefaultHDR:
+                    return EngineTextureFormat.RgbaHalf;
+                case RenderTextureFormat.ARGBFloat:
+                    return EngineTextureFormat.RgbaFloat;
+                case RenderTextureFormat.RGFloat:
+                    return EngineTextureFormat.RgFloat;
+                case RenderTextureFormat.RFloat:
+                    return EngineTextureFormat.RFloat;
+                case RenderTextureFormat.RGHalf:
+                    return EngineTextureFormat.RgHalf;
+                case RenderTextureFormat.RHalf:
+                    return EngineTextureFormat.RHalf;
+                case RenderTextureFormat.R8:
+                    return EngineTextureFormat.R8;
+                case RenderTextureFormat.RG16:
+                    return EngineTextureFormat.Rg8;
+                case RenderTextureFormat.RG32:
+                    return EngineTextureFormat.Rg16;
+                case RenderTextureFormat.R16:
+                    return EngineTextureFormat.R16;
+                case RenderTextureFormat.ARGB64:
+                    return EngineTextureFormat.Rgba16;
+                default:
+                    return EngineTextureFormat.Unknown;
+            }
+        }
+
         private void Register()
         {
             if (width > 0 && height > 0 && CpuPixels.Length > 0)
             {
-                RimWorld.Engine.Engine.RegisterTexture(GetHashCode(), width, height, CpuPixels, wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point);
+                RimWorld.Engine.Engine.RegisterTexture(GetHashCode(), width, height, CpuPixels,
+                    wrapMode == TextureWrapMode.Repeat, filterMode != FilterMode.Point,
+                    format: ResolveEngineFormat(), depthBits: depthValue);
             }
         }
     }

@@ -36,11 +36,11 @@ namespace UnityEngine
             }
 
             int count = verts.Count;
-            if (packedPositions is null || packedPositions.Length != count * 3) packedPositions = new float[count * 3];
-            if (packedNormals is null || packedNormals.Length != count * 3) packedNormals = new float[count * 3];
-            if (packedUvs is null || packedUvs.Length != count * 3) packedUvs = new float[count * 3];
-            if (packedUvs2 is null || packedUvs2.Length != count * 2) packedUvs2 = new float[count * 2];
-            if (packedColors is null || packedColors.Length != count * 4) packedColors = new float[count * 4];
+            packedPositions = new float[count * 3];
+            packedNormals = new float[count * 3];
+            packedUvs = new float[count * 3];
+            packedUvs2 = new float[count * 2];
+            packedColors = new float[count * 4];
             bool hasNormals = norms.Count == count;
             bool hasColors32 = col32List.Count == count;
             bool hasColors = colList.Count == count;
@@ -79,7 +79,7 @@ namespace UnityEngine
                 packedColors[i * 4 + 3] = c.a;
             }
 
-            packedIndices = tris;
+            packedIndices = tris.Length == 0 ? Array.Empty<int>() : (int[])tris.Clone();
             packedVersion = Version;
             positions = packedPositions;
             normals = packedNormals;
@@ -240,12 +240,14 @@ namespace UnityEngine
         public void SetColors(List<Color> inColors)
         {
             colList.Clear();
+            col32List.Clear();
             if (inColors is not null) colList.AddRange(inColors);
             Version++;
         }
 
         public void SetColors(List<Color32> inColors)
         {
+            colList.Clear();
             col32List.Clear();
             if (inColors is not null) col32List.AddRange(inColors);
             Version++;

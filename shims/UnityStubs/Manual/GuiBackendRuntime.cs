@@ -6,6 +6,7 @@ namespace UnityStubs.Gui
         void DrawTextureQuad(UnityEngine.Vector2 p1, UnityEngine.Vector2 p2, UnityEngine.Vector2 p3, UnityEngine.Vector2 p4, UnityEngine.Texture texture, UnityEngine.Color color);
         void FillRect(UnityEngine.Rect rect, UnityEngine.Color color);
         UnityEngine.Vector2 MeasureText(int fontSize, float scale, UnityEngine.FontStyle fontStyle, string text, bool wordWrap, bool multiline);
+        UnityEngine.Vector2 MeasureText(int fontIndex, float fontSize, UnityEngine.FontStyle fontStyle, string text, float wrapWidth, bool richText);
         void PopClipRect();
         void PushClipRect(UnityEngine.Rect rect);
         void SetTextLanguage(string language);
@@ -66,6 +67,18 @@ namespace UnityStubs.Gui
                 wordWrap = wordWrap
             };
             return style.CalcSize(new UnityEngine.GUIContent(text));
+        }
+
+        public UnityEngine.Vector2 MeasureText(int fontIndex, float fontSize, UnityEngine.FontStyle fontStyle, string text, float wrapWidth, bool richText)
+        {
+            // Verse.Text loads these three fonts in index order: tiny, small,
+            // medium.  Keep that order instead of treating index 1 as medium.
+            string fontName = fontIndex == 0 ? "Calibri_tiny" : fontIndex == 1 ? "Arial_small" : "Arial_medium";
+            int size = fontSize > 0f ? System.Math.Max(8, (int)System.MathF.Round(fontSize)) : 14;
+            float wrap = wrapWidth >= 0f ? wrapWidth : 0f;
+            RimWorld.Engine.Engine.Graphics.MeasureText(
+                text ?? "", fontName, size, wrap, out float width, out float height, richText, (int)fontStyle);
+            return new UnityEngine.Vector2(width, height);
         }
 
         public void PopClipRect()

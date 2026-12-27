@@ -1,18 +1,18 @@
 {
-  "supportedVersion": "1.7.5028 rev893",
+  "supportedVersion": "1.7.5041 rev1065",
   "entries": [
     {
-      "version": "1.7.5028 rev893",
+      "version": "1.7.5041 rev1065",
       "status": "verified",
-      "label": "Verificada / jugable",
-      "notes": "Versión objetivo validada: menú, carga de partida y planeta con OptimizerGL. Huella verificada para los 5 DLC oficiales.",
-      "fingerprint": "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350"
+      "label": "Catalogada / pendiente validación",
+      "notes": "Versión principal. Huella catalogada para los 5 DLC oficiales; requiere assets extraídos y validación visual y de rendimiento.",
+      "fingerprint": "sha256:57af756efd13916a0c9fb9a90e7af39e3613f43717ea5af73ba20e65880588ba"
     },
     {
       "version": "1.7.x (otras builds)",
       "status": "untested",
       "label": "Nueva / sin probar",
-      "notes": "Cualquier otra build de la línea 1.7 se detecta en amarillo hasta verificarla; el extractor y el motor actuales exigen 1.7.5028 rev893."
+      "notes": "Cualquier otra build de la línea 1.7 se detecta en amarillo hasta verificarla."
     },
     {
       "version": "1.6.4871 rev586",

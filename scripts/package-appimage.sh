@@ -33,7 +33,7 @@ if [ ! -f "$ROOT/resources/OptimizerGL.png" ] || [ ! -f "$ROOT/resources/Optimiz
 fi
 
 VERSION="${VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$ROOT/launcher/OptimizerGL.Launcher/OptimizerGL.Launcher.csproj" | head -n 1)}"
-VERSION="${VERSION:-0.3.2}"
+VERSION="${VERSION:-0.4.0}"
 BUILD_ROOT="$ROOT/build/appimage"
 APPDIR="$BUILD_ROOT/OptimizerGL.AppDir"
 OUTDIR="$ROOT/dist"
@@ -129,7 +129,7 @@ printf '%s  %s\n' "$HASH" "$BASE" > "$OUTPUT.sha256"
 cat > "$OUTDIR/RELEASE_NOTES-${VERSION}.md" <<EOF
 # OptimizerGL ${VERSION}
 
-Versión soportada de RimWorld: **1.7.5028 rev893** (con los 5 DLC oficiales).
+Versión soportada de RimWorld: **1.7.5041 rev1065** (con los 5 DLC oficiales).
 
 ## Paquete
 
@@ -147,10 +147,25 @@ OptimizerGL es un proyecto independiente y no oficial. No está afiliado, patroc
 - Corrige las texturas equivocadas, plantas invisibles y efectos blancos: los DDS originales se guardan ahora con su ruta completa (sin colisiones de nombre base) y el motor los resuelve por ruta, usando el PNG correspondiente cuando no hay DDS.
 - Revierte el sistema de texturas lazy y el loteo/caché de atlas de la 0.3.1, que dejaba invisibles las plantas y otros objetos dentro de la colonia: vuelve la carga inmediata (eager) y el blit individual de atlas del comportamiento estable.
 - Conserva las correcciones que sí funcionaban: texturas por ruta completa sin colisiones, ventana inicial desde Prefs, iconos nítidos sin mipmaps generados, marcador de runtime por archivos completos y sonidos de DLC.
+- Agrega un scheduler real de jobs administrados (workers, dependencias y Complete) para que el pathfinding y los jobs de grilla de RimWorld 1.7 corran fuera del hilo principal, como estaban diseñados; rollback con \`RIMWORLD_OPENGL_ASYNC_JOBS=off\`.
+- Corrige la restricción genérica de \`GameObject.AddComponent<T>\` para que coincida con Unity (\`where T : Component\`), evitando \`VerificationException\` en filtros de sonido (low-pass) y otros componentes agregados por código genérico de Verse.
+- Agrega pool de RenderTextures temporales con blit por FBO y caché keyed de páginas de atlas con BC7 CPU y adopción en arranque sin re-hornear.
+- Completa la liberación de memoria de texturas: al evictar una textura se libera su RAM y se recarga sola si vuelve a usarse; \`CpuData\` de Waylith ahora refleja los datos reales de CPU/GPU para que la caché de páginas se escriba en el flujo normal del juego.
+- Cablea la ruta real de archivo de cada textura (\`SourcePath\`) para que la clave de caché de Verse se genere y la caché keyed de páginas adopte/escriba en el flujo normal (antes quedaba null y se salteaba en silencio).
+- Corrige \`CompressInPlace\`: codifica BC7 real cuando hay píxeles válidos, devuelve \`false\` si falla y conserva los bloques hasta que OpenGL pueda subirlos; la caché \`.bc7\` se escribe de forma atómica. La compresión síncrona de páginas de atlas usa BC3/DXT5 por defecto (mismo tamaño que BC7, ~100x más rápido de codificar; el BC7 exacto queda con \`RIMWORLD_OPENGL_BC7_ATLAS_ENCODE=bc7\`) porque el encode BC7 demoraba minutos por página grande y dejaba la ventana en negro durante el bake.
+- Activa \`TextureCompressionSettings.Enabled\` con target BC7 y una nueva etiqueta de caché para que la compresión/adopción de atlas de Verse use BC7 (gate: Prefs + settings + sin \`-noCompressAtlases\`).
+- Agrega batching de UI con color por vértice y coalescing de blits de atlas: menos draw calls, uploads y allocations de recording, con orden, clipping y render targets preservados.
+- Conserva BC7 en texturas DDS y de mods: se indexan \`.dds\` y \`.dds.split\`, el fallback por nombre base solo aplica si es unívoco, y un PNG de mod idéntico al asset conserva el comprimido (el distinto hace override explícito).
+- Jobs asíncronos solo opt-in (\`RIMWORLD_OPENGL_ASYNC_JOBS=on\`, default inline): presupuesto global de workers sin \`Parallel.ForEach\` anidado, \`IsInMainThread\` real, estados terminales claros y drenaje al cerrar.
+- Cachés de mallas con revisión de contenido (UVs, colores, normales e índices) sin desactivarlas, scratch reutilizable y lista inversa de aliases dirty; modo de upload medible con \`RIMWORLD_OPENGL_MESH_BUFFER_MODE=orphan|bufferdata\`.
+- Extractor transaccional (staging + swap atómico, sin borrar assets ante fallos), CRC32 y rutas seguras en ZIP, colisiones entre DLC preservadas y registradas, hashes SHA-256 por archivo en el manifiesto (schema 2) y huella completa con \`resources.assets.resS\`.
+- Shaders/materiales/plantas: registro desde los ShaderDefs y GLSL originales, keywords/matrices/arrays reales en materiales, y \`CutoutPlant\` vuelve a alpha-test con profundidad por defecto sin revertir el plant batching. Estrellas, terreno temprano, blend aditivo y el modo alpha0 quedan opt-in hasta validación visual.
+- Corrige el pantallazo negro del bake en 1.7.5041: el present ya no ocurre por cada blit del bake (solo en bundles de \`Present\`) y el error de Steam (\`steam_api64\` ausente en Linux) se omite sin excepción cuando la librería no está en la copia.
+- El launcher puede preparar la caché de atlas sin jugar («Preparar caché de atlas», modo \`--bake-cache\` del motor: hornea, escribe la caché keyed y cierra solo) y trae un panel de optimizaciones individuales con dependencias automáticas (workers, BC7, plantas, estrellas, terreno, blend aditivo, hash de mallas, modo de upload y hilo de render), persistido en \`config/launcher.json\` y aplicado por variables de entorno.
 
 ## Requisitos y uso
 
-- Requiere una copia legítima de RimWorld 1.7.5028 rev893.
+- Requiere una copia legítima de RimWorld 1.7.5041 rev1065.
 - El AppImage no incluye assets, DLLs del juego, partidas, Prefs ni logs.
 - Al ejecutarlo, el launcher usa por defecto \`\${XDG_DATA_HOME:-\$HOME/.local/share}/OptimizerGL\` para \`assets/\`, \`data/\` y \`config/\`; se puede cambiar con \`OPTIMIZERGL_PORTABLE_ROOT\`.
 - Los datos de usuario, partidas y Prefs existentes no se modifican.

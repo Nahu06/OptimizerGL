@@ -7,10 +7,26 @@
     <AssemblyTitle>OptimizerGL</AssemblyTitle>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Lib.Harmony" Version="2.4.3" />
+    <!-- HarmonyMod 3.0.5 requiere 0Harmony 3.0.0; el host debe compartirla. -->
+    <Reference Include="0Harmony">
+      <HintPath>../../lib/Harmony/0Harmony.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
     <ProjectReference Include="../../src/RimWorld.Engine/RimWorld.Engine.csproj" />
     <ProjectReference Include="../../src/OptimizerGL.Compat/OptimizerGL.Compat.csproj" />
     <ProjectReference Include="../../shims/UnityStubs/UnityStubs.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine/UnityEngine.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.AssetBundleModule/UnityEngine.AssetBundleModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.AudioModule/UnityEngine.AudioModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.CoreModule/UnityEngine.CoreModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.ImageConversionModule/UnityEngine.ImageConversionModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.IMGUIModule/UnityEngine.IMGUIModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.InputLegacyModule/UnityEngine.InputLegacyModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.ParticleSystemModule/UnityEngine.ParticleSystemModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.PhysicsModule/UnityEngine.PhysicsModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.TextRenderingModule/UnityEngine.TextRenderingModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.TilemapModule/UnityEngine.TilemapModule.csproj" />
+    <ProjectReference Include="../../shims/UnityFacades/UnityEngine.UnityWebRequestModule/UnityEngine.UnityWebRequestModule.csproj" />
     <ProjectReference Include="../../shims/Waylith/Waylith.csproj" />
     <ProjectReference Include="../../shims/Waylith.Windowing/Waylith.Windowing.csproj" />
     <ProjectReference Include="../../shims/Waylith.AssetBake/Waylith.AssetBake.csproj" />

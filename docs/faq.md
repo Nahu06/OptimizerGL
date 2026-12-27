@@ -38,7 +38,7 @@ El extractor detecta qué DLC oficiales (`Royalty`, `Ideology`, `Biotech`, `Anom
 
 ## ¿Qué pasa si Ludeon actualiza RimWorld?
 
-Puede romper OptimizerGL. El motor está acoplado al assembly y a los datos de la versión 1.7.5028 rev893. El launcher y el motor validan versión, manifiesto, huella verificada (`sha256:eee822...` con los 5 DLC), DLC y conteos de assets antes de arrancar; si algo no coincide, muestran un error claro con código (`compat.*`), no arrancan a medias y no borran partidas ni prefs. Hace falta adaptar el motor y publicar una actualización; ver [`compatibilidad.md`](compatibilidad.md).
+Puede romper OptimizerGL. El motor está acoplado al assembly y a los datos de la versión 1.7.5041 rev1065. El launcher y el motor validan versión, manifiesto, huella verificada (`sha256:57af756e...` con los 5 DLC), DLC y conteos de assets antes de arrancar; si algo no coincide, muestran un error claro con código (`compat.*`), no arrancan a medias y no borran partidas ni prefs. Hace falta adaptar el motor y publicar una actualización; ver [`compatibilidad.md`](compatibilidad.md).
 
 ## ¿Por qué el nombre OptimizerGL?
 
@@ -72,7 +72,7 @@ El launcher puede comprobar actualizaciones al iniciar y preguntar con **Actuali
 
 SteamCMD es la herramienta oficial de Valve para descargar contenido de Steam Workshop; el launcher la usa con login anónimo para ítems públicos y nunca pide tu contraseña de Steam. No es un bypass de DRM, pero su uso queda sujeto a los términos de Valve y a la licencia de cada mod. Algunos mods privados o restringidos pueden no descargarse en modo anónimo; en ese caso se pueden descargar desde el cliente de Steam o copiar manualmente a `Mods`.
 
-## ¿Por qué a veces no arranca aunque tenga RimWorld 1.7.5028 rev893?
+## ¿Por qué a veces no arranca aunque tenga RimWorld 1.7.5041 rev1065?
 
 OptimizerGL valida la huella SHA-256 de toda la copia (assembly, `Assets.zip` de Core y DLC, `resources.assets`) y exige que coincida con el manifiesto y con el catálogo verificado, además de que los conteos de assets sean correctos. Una copia modificada, una combinación de DLC no probada o assets de otra instalación se rechazan con `compat.fingerprint_unverified`, `compat.fingerprint_mismatch` o `compat.assets_incomplete`. No es un fallo de tu partida: no se tocan Prefs ni saves; re-extraé assets si el manifiesto está viejo o esperá una versión que soporte esa configuración. Ver [`compatibilidad.md`](compatibilidad.md).
 
@@ -82,4 +82,4 @@ En `data/logs/compatibility.log` (errores de versión/huella/parches), `data/log
 
 ## ¿Cómo uso el AppImage?
 
-Ejecutalo con permisos de ejecución (`chmod +x OptimizerGL-0.3.2-x86_64.AppImage`) y abrilo con doble clic o desde terminal. El launcher usa `${XDG_DATA_HOME:-$HOME/.local/share}/OptimizerGL` para `assets/`, `data/` y `config/`; podés cambiarlo con `OPTIMIZERGL_PORTABLE_ROOT=/ruta/portable`. No requiere .NET instalado. Si tu sistema no tiene FUSE, usá `./OptimizerGL-0.3.2-x86_64.AppImage --appimage-extract-and-run`. Ver [`empaquetado.md`](empaquetado.md).
+Ejecutalo con permisos de ejecución (`chmod +x OptimizerGL-0.3.8-x86_64.AppImage`) y abrilo con doble clic o desde terminal. El launcher usa `${XDG_DATA_HOME:-$HOME/.local/share}/OptimizerGL` para `assets/`, `data/` y `config/`; podés cambiarlo con `OPTIMIZERGL_PORTABLE_ROOT=/ruta/portable`. No requiere .NET instalado. Si tu sistema no tiene FUSE, usá `./OptimizerGL-0.3.8-x86_64.AppImage --appimage-extract-and-run`. Ver [`empaquetado.md`](empaquetado.md).

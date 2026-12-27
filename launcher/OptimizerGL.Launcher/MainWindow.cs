@@ -15,6 +15,8 @@ public sealed partial class MainWindow : Window
     private readonly LauncherConfig config;
     private GameCopyStatus currentStatus;
     private bool extractorBusy;
+    private int extractionRunId;
+    private bool extractionCompleted;
     private bool modsBusy;
     private readonly List<string> logLines = new();
 
@@ -28,6 +30,9 @@ public sealed partial class MainWindow : Window
     private TextBlock homeVersionNotes;
     private TextBlock homeAssetsText;
     private TextBlock homeStatusText;
+    private ProgressBar extractionProgressBar;
+    private TextBlock extractionProgressText;
+    private TextBlock extractionErrorText;
 
     private Ellipse versionsSummaryDot;
     private TextBlock versionsSummaryText;
@@ -59,6 +64,23 @@ public sealed partial class MainWindow : Window
     private TextBox settingsSteamKeyBox;
     private Button saveSettingsButton;
     private TextBlock settingsStatusText;
+    private CheckBox optAtlasCompressionBox;
+    private CheckBox optBc7EncodeBox;
+    private CheckBox optGpuAtlasBox;
+    private CheckBox optAsyncJobsBox;
+    private ComboBox optJobWorkersBox;
+    private CheckBox optPlantBatchingBox;
+    private CheckBox optPlantAlpha0Box;
+    private CheckBox optStarsDiscardBox;
+    private CheckBox optStarsMipBox;
+    private CheckBox optTerrainEarlyBox;
+    private CheckBox optAdditiveAlphaBox;
+    private CheckBox optShaderFamilyBox;
+    private CheckBox optMeshContentHashBox;
+    private ComboBox optMeshBufferModeBox;
+    private CheckBox optRenderThreadBox;
+    private Button bakeCacheButton;
+    private bool bakeCacheBusy;
 
     private TextBox logBox;
     private Button clearLogButton;
@@ -119,7 +141,44 @@ public sealed partial class MainWindow : Window
         settingsModsDirBox.Text = modsDirBox.Text;
         settingsSteamCmdBox.Text = config.SteamCmdPath ?? "";
         settingsSteamKeyBox.Text = config.SteamApiKey ?? "";
+        config.NormalizeOptimizations();
+        if (optAtlasCompressionBox is not null)
+        {
+            optAtlasCompressionBox.IsChecked = config.AtlasCompression;
+            optBc7EncodeBox.IsChecked = config.Bc7AtlasEncode;
+            optGpuAtlasBox.IsChecked = config.GpuAtlasBlits;
+            optAsyncJobsBox.IsChecked = config.AsyncJobs;
+            optJobWorkersBox.SelectedItem = config.JobWorkers.ToString();
+            optPlantBatchingBox.IsChecked = config.PlantBatching;
+            optPlantAlpha0Box.IsChecked = config.PlantAlpha0;
+            optStarsDiscardBox.IsChecked = config.StarsAlphaDiscard;
+            optStarsMipBox.IsChecked = config.StarsMip;
+            optTerrainEarlyBox.IsChecked = config.TerrainLandEarly;
+            optAdditiveAlphaBox.IsChecked = config.AdditiveAlpha;
+            optShaderFamilyBox.IsChecked = config.ShaderFamilyMap;
+            optMeshContentHashBox.IsChecked = config.MeshContentHash;
+            optMeshBufferModeBox.SelectedItem = config.MeshBufferMode;
+            optRenderThreadBox.IsChecked = config.RenderThread;
+            RefreshOptimizationDependencies();
+        }
         UpdateModsDirHint();
+    }
+
+    private void RefreshOptimizationDependencies()
+    {
+        if (optAtlasCompressionBox is null)
+        {
+            return;
+        }
+
+        bool compression = optAtlasCompressionBox.IsChecked == true;
+        if (!compression && optBc7EncodeBox.IsChecked == true)
+        {
+            optBc7EncodeBox.IsChecked = false;
+        }
+
+        optBc7EncodeBox.IsEnabled = compression;
+        optJobWorkersBox.IsEnabled = optAsyncJobsBox.IsChecked == true;
     }
 
     private string GetGameDir()

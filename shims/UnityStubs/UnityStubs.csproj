@@ -2,8 +2,13 @@
   <PropertyGroup>
     <AssemblyName>UnityStubs</AssemblyName>
     <OutputType>Library</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <NoWarn>CS0108;CS0114;CS0169;CS0649;CS1591;CS0162;CS0219;CS0414;CS8509</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Manual/**/*.cs" />
+    <Compile Include="Generated/**/*.cs" Exclude="Generated/Waylith.UnityCompat.UnityRuntime.g.cs;Generated/Waylith.UnityCompat.UnityAppState.g.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Waylith/Waylith.csproj" />
     <ProjectReference Include="../Waylith.AssetBake/Waylith.AssetBake.csproj" />

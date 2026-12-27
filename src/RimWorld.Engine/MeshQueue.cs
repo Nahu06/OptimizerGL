@@ -137,6 +137,13 @@ public sealed class MeshDrawItem
     public byte OrderRank;
     public bool DepthTest = true;
     public bool DepthWrite = true;
+    public const byte CullBack = 0;
+    public const byte CullNone = 1;
+    public const byte CullFront = 2;
+    public byte CullMode = CullBack;
+    public bool FlipTextureST = true;
+    public IReadOnlyDictionary<string, byte> TextureWrapOverrides;
+    public string KeywordVariant = string.Empty;
 
     public MeshDrawItem Clone()
     {
@@ -278,6 +285,10 @@ public sealed class MeshDrawItem
         OrderRank = 0;
         DepthTest = true;
         DepthWrite = true;
+        CullMode = CullBack;
+        FlipTextureST = true;
+        TextureWrapOverrides = null;
+        KeywordVariant = string.Empty;
     }
 }
 

@@ -13,6 +13,7 @@ internal sealed class SpecializedMeshProgram
     public int AlphaAddTextureLocation { get; }
     public int FallColorDestinationLocation { get; }
     public int MainTexStLocation { get; }
+    public int FlipTextureSTLocation { get; }
     public int AlphaCutoffLocation { get; }
     public int ColorLocation { get; }
     public int CastVectorLocation { get; }
@@ -38,6 +39,7 @@ internal sealed class SpecializedMeshProgram
         AlphaAddTextureLocation = GL.GetUniformLocation(program, "uAlphaAddTex");
         FallColorDestinationLocation = GL.GetUniformLocation(program, "uFallColorDestination");
         MainTexStLocation = GL.GetUniformLocation(program, "uMainTexST");
+        FlipTextureSTLocation = GL.GetUniformLocation(program, "uFlipTextureST");
         AlphaCutoffLocation = GL.GetUniformLocation(program, "uAlphaCutoff");
         ColorLocation = GL.GetUniformLocation(program, "uColor");
         CastVectorLocation = GL.GetUniformLocation(program, "uCastVect");

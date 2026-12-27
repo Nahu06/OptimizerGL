@@ -18,6 +18,7 @@ internal sealed class SpecializedWorldProgram
     public int ColorLocation { get; }
     public int FinalOpacityLocation { get; }
     public int MainTexStLocation { get; }
+    public int FlipTextureSTLocation { get; }
 
     private SpecializedWorldProgram(int terrainMode, int fastPathLevel, bool pureLand, int program)
     {
@@ -34,6 +35,7 @@ internal sealed class SpecializedWorldProgram
         ColorLocation = GL.GetUniformLocation(program, "uColor");
         FinalOpacityLocation = GL.GetUniformLocation(program, "uFinalOpacity");
         MainTexStLocation = GL.GetUniformLocation(program, "uMainTexST");
+        FlipTextureSTLocation = GL.GetUniformLocation(program, "uFlipTextureST");
         if (InstancedLocation < 0 || ViewProjLocation < 0 || ModelLocation < 0)
         {
             throw new InvalidOperationException($"Specialized world mode {terrainMode} shader is missing a required transform uniform");

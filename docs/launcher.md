@@ -21,8 +21,8 @@
 - Selector de carpeta de RimWorld (diálogo o ruta escrita) + botón **Comprobar**.
 - Valida `Version.txt`, `Assembly-CSharp.dll`, `Data/Core`, `Assets.zip`, DLC oficiales, `assets/manifest.json`, huella de la copia contra el manifiesto y el catálogo verificado, y conteos/tamaños de assets mediante `OptimizerGL.Compat`.
 - Muestra estado de la versión con punto de color, notas, problemas y DLC detectados/faltantes.
-- **Extraer / actualizar assets**: ejecuta `AssetExtractor` en segundo plano (salida en la pestaña Registro). Si el manifiesto está al día, el extractor no re-extrae.
-- **Jugar**: solo se habilita con versión soportada, assets listos, huella verificada (`sha256:eee822...` para `1.7.5028 rev893` + 5 DLC) y conteos correctos. Inicia el motor con `--portable --portable-root <raíz> --game-dir <RimWorld> --frames 2147483647` (sin límite práctico de frames) y, si el proceso sigue vivo tras el arranque, **el launcher se cierra automáticamente**. Si el motor falla, el launcher queda abierto mostrando el error y las rutas de `data/logs/runtime.log` y `data/logs/compatibility.log`.
+- **Extraer / actualizar assets**: ejecuta `AssetExtractor` en segundo plano con una barra de progreso por fases basada en contadores reales y salida en la pestaña Registro. Si el extractor informa un error, se muestra el detalle en Inicio y Registro; si el manifiesto está al día, el extractor no re-extrae.
+- **Jugar**: solo se habilita con versión soportada, assets listos, huella verificada (`sha256:57af756e...` para `1.7.5041 rev1065` + 5 DLC) y conteos correctos. Inicia el motor con `--portable --portable-root <raíz> --game-dir <RimWorld> --frames 2147483647` (sin límite práctico de frames) y, si el proceso sigue vivo tras el arranque, **el launcher se cierra automáticamente**. Si el motor falla, el launcher queda abierto mostrando el error y las rutas de `data/logs/runtime.log` y `data/logs/compatibility.log`.
 
 ### Versiones
 
@@ -30,12 +30,12 @@ Pestaña **Versiones** con leyenda e historial:
 
 | Punto | Estado | Significado |
 |---|---|---|
-| Verde | Verificada / jugable | Probada y aceptada por el extractor/motor (`1.7.5028 rev893`). |
+| Verde | Catalogada / pendiente validación | Huella aceptada por el extractor/motor (`1.7.5041 rev1065`); validación visual y de rendimiento pendiente. |
 | Amarillo | Nueva / sin probar | Build nueva detectada (por ejemplo otra build `1.7.x`) que todavía no se validó. |
 | Rojo | No compatible | Versión conocida como incompatible (por ejemplo `1.6.4871 rev586`). |
 | Gris | En desarrollo | Versión futura/en desarrollo (por ejemplo `1.8+` o builds `beta`/`preview`/`dev`). |
 
-- Arriba se muestra **Tu copia detectada** con el estado real de la carpeta elegida (se clasifica dinámicamente: cualquier build `1.7.x` distinta de `1.7.5028 rev893` aparece en amarillo). También muestra la huella SHA-256 de la copia y la configuración verificada, o el código de incompatibilidad concreto.
+- Arriba se muestra **Tu copia detectada** con el estado real de la carpeta elegida (se clasifica dinámicamente: cualquier build `1.7.x` distinta de `1.7.5041 rev1065` aparece en amarillo). También muestra la huella SHA-256 de la copia y la configuración verificada, o el código de incompatibilidad concreto.
 - Debajo, el **Historial** con las entradas del catálogo (`launcher/OptimizerGL.Launcher/versions.json`, embebido en el binario); la entrada verde incluye la huella verificada.
 - Solo la versión con punto verde y huella catalogada es aceptada por el extractor, el launcher y el motor; las demás se rechazan con mensaje claro sin tocar Prefs/saves. Ver [`compatibilidad.md`](compatibilidad.md).
 
@@ -66,7 +66,7 @@ Pestaña **Versiones** con leyenda e historial:
 
 ### Actualización del launcher
 
-- Consulta la última release pública de `Nahu06/OptimizerGL` en la API de GitHub (`releases/latest`). La versión actual del launcher es `0.3.2` (definida en el `.csproj`).
+- Consulta la última release pública de `Nahu06/OptimizerGL` en la API de GitHub (`releases/latest`). La versión actual del launcher es `0.3.8` (definida en el `.csproj`).
 - Si hay una versión más nueva, muestra el mismo diálogo de confirmación con **Actualizar**, **Ignorar** y **Más tarde**. **Ignorar** guarda `ignoredLauncherVersion` y evita el aviso automático de esa versión; el botón manual de Ajustes vuelve a preguntar aunque esté ignorada. **Más tarde** solo pospone.
 - Paquete esperado en la release:
   - **Dentro del AppImage** (`APPIMAGE` definido): asset `OptimizerGL-<versión>-x86_64.AppImage`; se verifica SHA-256 y cabecera ELF, se respalda el AppImage actual en `data/updates/backups/` y se reemplaza de forma atómica al cerrar el launcher.

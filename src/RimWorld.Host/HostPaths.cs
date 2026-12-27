@@ -1,3 +1,5 @@
+using OptimizerGL.Compat;
+
 namespace RimWorld.Host;
 
 public sealed class HostPaths
@@ -20,6 +22,7 @@ public sealed class HostPaths
     public string PortableRoot { get; private set; }
     public bool Portable { get; private set; }
     public bool Headless { get; private set; }
+    public bool BakeCache { get; private set; }
     public bool Help { get; private set; }
     public bool CompatCheck { get; private set; }
     public int Frames { get; private set; } = 1200;
@@ -62,6 +65,9 @@ public sealed class HostPaths
                     break;
                 case "--headless":
                     optHeadless = true;
+                    break;
+                case "--bake-cache":
+                    paths.BakeCache = true;
                     break;
                 case "--compat-check":
                     paths.CompatCheck = true;
@@ -167,7 +173,9 @@ public sealed class HostPaths
         paths.Portable = optPortable || IsEnabled(Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE"));
         if (paths.Portable)
         {
-            string rootValue = FirstNonEmpty(optPortableRoot, Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE_ROOT"), DetectPortableRoot(exeDir));
+            string rootValue = PortablePaths.ResolvePortableRoot(
+                FirstNonEmpty(optPortableRoot, Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE_ROOT")),
+                exeDir, cwd, preferCwdWhenNoMarker: false);
             if (!TryFullPath(rootValue, cwd, out string portableRoot, out error, "raíz portable"))
             {
                 return false;
@@ -178,26 +186,13 @@ public sealed class HostPaths
         string envAssets = Environment.GetEnvironmentVariable("OPTIMIZERGL_ASSETS_DIR");
         string envData = Environment.GetEnvironmentVariable("OPTIMIZERGL_DATA_DIR");
         string envLogs = Environment.GetEnvironmentVariable("OPTIMIZERGL_LOGS_DIR");
-        string assetsValue = FirstNonEmpty(optAssetsDir, envAssets);
-        if (string.IsNullOrWhiteSpace(assetsValue))
+        string legacyAssets = Path.Combine(cwd, "build");
+        if (!Directory.Exists(Path.Combine(legacyAssets, "textures")) && Directory.Exists(Path.Combine(exeDir, "textures")))
         {
-            if (paths.Portable)
-            {
-                assetsValue = Path.Combine(paths.PortableRoot, "assets");
-            }
-            else
-            {
-                assetsValue = Path.Combine(cwd, "build");
-                if (!Directory.Exists(Path.Combine(assetsValue, "textures")) && Directory.Exists(Path.Combine(exeDir, "textures")))
-                {
-                    assetsValue = exeDir;
-                }
-            }
+            legacyAssets = exeDir;
         }
-        else if (!Path.IsPathRooted(assetsValue) && string.IsNullOrEmpty(optAssetsDir))
-        {
-            assetsValue = Path.GetFullPath(Path.Combine(cwd, assetsValue));
-        }
+        string assetsValue = PortablePaths.ResolveAssetsDir(paths.Portable, paths.PortableRoot,
+            FirstNonEmpty(optAssetsDir, envAssets), cwd, legacyAssets);
 
         if (string.IsNullOrWhiteSpace(optAssetsDir) && !string.IsNullOrWhiteSpace(optTextures))
         {
@@ -238,16 +233,8 @@ public sealed class HostPaths
 
         string dataValue = FirstNonEmpty(optDataDir, envData);
         bool explicitData = !string.IsNullOrWhiteSpace(dataValue);
-        if (string.IsNullOrWhiteSpace(dataValue))
-        {
-            dataValue = paths.Portable ? Path.Combine(paths.PortableRoot, "data") : LegacyDataDir();
-        }
-        else if (!Path.IsPathRooted(dataValue) && string.IsNullOrEmpty(optDataDir))
-        {
-            dataValue = Path.GetFullPath(Path.Combine(cwd, dataValue));
-        }
-
-        if (!TryFullPath(dataValue, cwd, out string dataDir, out error, "carpeta de datos"))
+        string dataDir = PortablePaths.ResolveDataDir(paths.Portable, paths.PortableRoot, dataValue, cwd);
+        if (!TryFullPath(dataDir, cwd, out dataDir, out error, "carpeta de datos"))
         {
             return false;
         }
@@ -255,17 +242,9 @@ public sealed class HostPaths
         paths.CacheDir = Path.Combine(paths.DataDir, "cache");
         paths.TempDir = Path.Combine(paths.DataDir, "temp");
 
-        string logsValue = FirstNonEmpty(optLogsDir, envLogs);
-        if (string.IsNullOrWhiteSpace(logsValue))
-        {
-            logsValue = paths.Portable || explicitData ? Path.Combine(paths.DataDir, "logs") : Path.Combine(cwd, "artifacts");
-        }
-        else if (!Path.IsPathRooted(logsValue) && string.IsNullOrEmpty(optLogsDir))
-        {
-            logsValue = Path.GetFullPath(Path.Combine(cwd, logsValue));
-        }
-
-        if (!TryFullPath(logsValue, cwd, out string logsDir, out error, "carpeta de logs"))
+        string logsDir = PortablePaths.ResolveLogsDir(paths.Portable, paths.DataDir,
+            FirstNonEmpty(optLogsDir, envLogs), cwd, useDataLogs: explicitData);
+        if (!TryFullPath(logsDir, cwd, out logsDir, out error, "carpeta de logs"))
         {
             return false;
         }
@@ -293,6 +272,9 @@ public sealed class HostPaths
             "  --dump <tipo...>        volcado de metadatos de un tipo del juego",
             "  --difftest              prueba interna de parseo XML",
             "  --gltest                prueba interna de OpenGL",
+            "  --modtest               diagnóstico de rutas y catálogo de mods",
+            "  --modasm                carga solo assemblies y clases de mods",
+            "  --modload               ejecuta PlayDataLoader.DoPlayLoad en un evento largo; devuelve 5 si hay errores",
             "Variables: OPTIMIZERGL_GAME_DIR, OPTIMIZERGL_ASSETS_DIR, OPTIMIZERGL_DATA_DIR, OPTIMIZERGL_LOGS_DIR, OPTIMIZERGL_PORTABLE_ROOT, OPTIMIZERGL_PORTABLE"
         });
     }
@@ -393,6 +375,11 @@ public sealed class HostPaths
     private bool Validate(out string error)
     {
         error = null;
+        if (BakeCache && Headless)
+        {
+            error = "--bake-cache requiere modo ventana (no --headless): el bake de atlas necesita OpenGL real";
+            return false;
+        }
         if (CompatCheck)
         {
             return true;
@@ -488,28 +475,4 @@ public sealed class HostPaths
         return trimmed.Length < root.Length ? root : trimmed;
     }
 
-    private static string DetectPortableRoot(string exeDir)
-    {
-        DirectoryInfo dir = new(exeDir);
-        if (string.Equals(dir.Name, "engine", StringComparison.OrdinalIgnoreCase) && dir.Parent is not null)
-        {
-            return dir.Parent.FullName;
-        }
-        for (int level = 0; level < 4 && dir.Parent is not null; level++)
-        {
-            dir = dir.Parent;
-            if (string.Equals(dir.Name, "engine", StringComparison.OrdinalIgnoreCase) && dir.Parent is not null)
-            {
-                return dir.Parent.FullName;
-            }
-        }
-        return exeDir;
-    }
-
-    private static string LegacyDataDir()
-    {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".config", "unity3d", "Ludeon Studios", "RimWorld OpenGL 1.7");
-    }
 }

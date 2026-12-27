@@ -15,7 +15,7 @@ OptimizerGL se construye con componentes de código abierto y con entradas aport
 | SkiaSharp.NativeAssets.Linux.NoDependencies | 2.88.9 | MIT | Librerías nativas de SkiaSharp en Linux | https://github.com/mono/SkiaSharp |
 | Lib.Harmony | 2.4.3 | MIT | Parches en tiempo de ejecución sobre el assembly del juego | https://github.com/pardeike/Harmony |
 | Mono.Cecil | 0.11.6 | MIT | Herramientas de análisis de metadatos (`tools/`) | https://github.com/jbevain/cecil |
-| BCnEncoder.Net | 2.3.0 | MIT OR Unlicense | Decodificación BC1/BC3/BC4/BC7 en el extractor | https://github.com/Nominom/BCnEncoder.NET |
+| BCnEncoder.Net | 2.3.0 | MIT OR Unlicense | Codificación/decodificación BC7 en el motor y decodificación BC1/BC3/BC4/BC7 en el extractor | https://github.com/Nominom/BCnEncoder.NET |
 | CommunityToolkit.HighPerformance | 8.4.0 | MIT | Dependencia transitiva de BCnEncoder.Net | https://github.com/CommunityToolkit/dotnet |
 | ZstdSharp.Port | 0.9.1 | MIT (port de Zstandard, BSD-3-Clause) | Descompresión de entradas ZIP con método Zstd en el extractor | https://github.com/oleg-st/ZstdSharp |
 | Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent y paquetes Avalonia.* | 11.3.24 | MIT | Interfaz gráfica del launcher | https://github.com/AvaloniaUI/Avalonia |

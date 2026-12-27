@@ -682,12 +682,32 @@ namespace UnityEngine
             if (!RimWorld.Engine.SoundLibrary.TryFindFile(path, out string fullPath))
             {
                 string mapped = UnityStubs.ContentPacks.MapVirtual(path);
-                if (mapped is null || !File.Exists(mapped))
+                if (mapped is not null && File.Exists(mapped))
                 {
-                    return null;
+                    fullPath = mapped;
                 }
+                else
+                {
+                    string audioRelative = path.Replace('\\', '/').Trim('/');
+                    if (audioRelative.StartsWith("Sounds/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        audioRelative = audioRelative["Sounds/".Length..];
+                    }
 
-                fullPath = mapped;
+                    foreach (string suffix in new[] { ".ogg", ".wav", ".mp3" })
+                    {
+                        if (audioRelative.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            audioRelative = audioRelative[..^suffix.Length];
+                            break;
+                        }
+                    }
+
+                    if (!UnityStubs.ContentPacks.TryFindMountedFile("Sounds/" + audioRelative, new[] { ".ogg", ".wav", ".mp3" }, out fullPath))
+                    {
+                        return null;
+                    }
+                }
             }
 
             var clip = AudioClip.LoadFromFile(fullPath);
@@ -698,6 +718,47 @@ namespace UnityEngine
         private static AudioClip[] LoadAllAudioClips(string folder)
         {
             var files = RimWorld.Engine.SoundLibrary.FindAllInFolderOrFile(folder);
+            var seenAudioKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string existing in files)
+            {
+                string key = existing;
+                string soundsRoot = RimWorld.Engine.SoundLibrary.Root;
+                if (!string.IsNullOrEmpty(soundsRoot) && existing.StartsWith(soundsRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    key = Path.GetRelativePath(soundsRoot, existing);
+                }
+
+                seenAudioKeys.Add(Path.ChangeExtension(key.Replace('\\', '/'), null).ToLowerInvariant());
+            }
+
+            string folderRelative = (folder ?? "").Replace('\\', '/').Trim('/');
+            if (folderRelative.StartsWith("Sounds/", StringComparison.OrdinalIgnoreCase))
+            {
+                folderRelative = folderRelative["Sounds/".Length..];
+            }
+
+            foreach (var mounted in UnityStubs.ContentPacks.EnumerateMountedFiles("Sounds/" + folderRelative))
+            {
+                string ext = Path.GetExtension(mounted.FullPath);
+                if (!string.Equals(ext, ".ogg", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(ext, ".wav", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(ext, ".mp3", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string mountedKey = mounted.RelativePath;
+                if (mountedKey.StartsWith("Sounds/", StringComparison.OrdinalIgnoreCase))
+                {
+                    mountedKey = mountedKey["Sounds/".Length..];
+                }
+
+                if (seenAudioKeys.Add(Path.ChangeExtension(mountedKey, null).ToLowerInvariant()))
+                {
+                    files.Add(mounted.FullPath);
+                }
+            }
+
             if (files.Count == 0)
             {
                 return Array.Empty<AudioClip>();
@@ -735,7 +796,57 @@ namespace UnityEngine
 
         public static Object[] FindObjectsOfTypeAll(Type type)
         {
-            return Array.Empty<Object>();
+            if (type is null)
+            {
+                return Array.Empty<Object>();
+            }
+
+            var found = new List<Object>();
+            var seen = new HashSet<Object>();
+            void Add(Object value)
+            {
+                if (value is not null && !value.IsDestroyedFlag && seen.Add(value) && type.IsInstanceOfType(value))
+                {
+                    found.Add(value);
+                }
+            }
+
+            foreach (Object value in GameObject.EnumerateAllObjects())
+            {
+                Add(value);
+            }
+            foreach (Object value in textureCache.Values)
+            {
+                Add(value);
+            }
+            foreach (Object value in audioClipCache.Values)
+            {
+                Add(value);
+            }
+            foreach (Object value in textAssetCache.Values)
+            {
+                Add(value);
+            }
+            foreach (Object value in dummyCache.Values)
+            {
+                Add(value);
+            }
+
+            return found.ToArray();
+        }
+
+        public static T[] FindObjectsOfTypeAll<T>() where T : Object
+        {
+            var found = new List<T>();
+            foreach (Object value in FindObjectsOfTypeAll(typeof(T)))
+            {
+                if (value is T match)
+                {
+                    found.Add(match);
+                }
+            }
+
+            return found.ToArray();
         }
 
         private static Texture2D LoadTexture(string path, bool allowFallback = true)
@@ -750,8 +861,77 @@ namespace UnityEngine
                 return cached;
             }
 
+            string looseRelative = path.Replace('\\', '/').Trim('/');
+            if (looseRelative.StartsWith("Textures/", StringComparison.OrdinalIgnoreCase))
+            {
+                looseRelative = looseRelative["Textures/".Length..];
+            }
+
+            foreach (string suffix in new[] { ".dds.split", ".dds", ".png", ".jpg", ".jpeg" })
+            {
+                if (looseRelative.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    looseRelative = looseRelative[..^suffix.Length];
+                    break;
+                }
+            }
+
             bool ddsEnabled = !string.Equals(Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_DDS_TEXTURES"), "off", StringComparison.OrdinalIgnoreCase);
-            if (ddsEnabled && RimWorld.Engine.TextureLibrary.TryLoadCompressed(path, out int compressedWidth, out int compressedHeight, out byte[] compressedData, out int compressedFormat, out int compressedMips, out int compressedSwizzle))
+            bool hasLooseTexture = UnityStubs.ContentPacks.TryFindMountedFile(
+                "Textures/" + looseRelative, new[] { ".png", ".jpg", ".jpeg" }, out string looseTexturePath);
+
+            int compressedWidth = 0;
+            int compressedHeight = 0;
+            byte[] compressedData = null;
+            int compressedFormat = 0;
+            int compressedMips = 0;
+            int compressedSwizzle = 0;
+            string compressedSourcePath = path;
+            bool compressedLoaded = false;
+            if (ddsEnabled)
+            {
+                // El DDS montado tiene prioridad. Si no se puede parsear, se
+                // intenta el DDS original con el mismo orden que el fallback.
+                if (UnityStubs.ContentPacks.TryFindMountedFile("Textures/" + looseRelative, new[] { ".dds.split", ".dds" }, out string looseDdsPath)
+                    && RimWorld.Engine.TextureLibrary.TryLoadCompressedFile(looseDdsPath, out compressedWidth, out compressedHeight, out compressedData, out compressedFormat, out compressedMips, out compressedSwizzle))
+                {
+                    compressedSourcePath = looseDdsPath;
+                    compressedLoaded = true;
+                }
+                else if (TryLoadOriginalCompressed(path, out compressedWidth, out compressedHeight, out compressedData, out compressedFormat, out compressedMips, out compressedSwizzle, out compressedSourcePath))
+                {
+                    compressedLoaded = true;
+                }
+            }
+
+            int looseWidth = 0;
+            int looseHeight = 0;
+            byte[] looseRgba = null;
+            bool useLooseRaster = false;
+            if (hasLooseTexture)
+            {
+                // TryPrepareLooseOverlay decodifica el PNG una sola vez y
+                // reutiliza ese raster tanto para comparar como para crear la
+                // textura cuando el overlay difiere.
+                bool looseDecoded = RimWorld.Engine.TextureLibrary.TryPrepareLooseOverlay(
+                    path,
+                    looseTexturePath,
+                    compressedLoaded ? compressedData : null,
+                    compressedFormat,
+                    compressedMips,
+                    compressedWidth,
+                    compressedHeight,
+                    out looseWidth,
+                    out looseHeight,
+                    out looseRgba,
+                    out useLooseRaster);
+                if (looseDecoded && (useLooseRaster || !compressedLoaded))
+                {
+                    return CreateLooseTexture(path, looseRelative, looseTexturePath, looseWidth, looseHeight, looseRgba);
+                }
+            }
+
+            if (compressedLoaded)
             {
                 var compressedTexture = new Texture2D(compressedWidth, compressedHeight);
                 string compressedNormalized = path.Replace('\\', '/').Trim('/');
@@ -763,25 +943,31 @@ namespace UnityEngine
                 compressedTexture.name = Path.GetFileNameWithoutExtension(compressedNormalized);
                 compressedTexture.filterMode = FilterMode.Bilinear;
                 bool compressedClamp = compressedNormalized.StartsWith("UI/", StringComparison.OrdinalIgnoreCase) ||
-                             compressedNormalized.StartsWith("Things/", StringComparison.OrdinalIgnoreCase) ||
-                             compressedNormalized.StartsWith("World/Hills/", StringComparison.OrdinalIgnoreCase) ||
-                             compressedNormalized.StartsWith("World/Landmarks/", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(compressedNormalized, "World/MouseTile", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(compressedNormalized, "World/SelectedTile", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(compressedNormalized, "World/CurrentMapTile", StringComparison.OrdinalIgnoreCase);
+                                     compressedNormalized.StartsWith("Things/", StringComparison.OrdinalIgnoreCase) ||
+                                     compressedNormalized.StartsWith("World/Hills/", StringComparison.OrdinalIgnoreCase) ||
+                                     compressedNormalized.StartsWith("World/Landmarks/", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(compressedNormalized, "World/MouseTile", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(compressedNormalized, "World/SelectedTile", StringComparison.OrdinalIgnoreCase) ||
+                                     string.Equals(compressedNormalized, "World/CurrentMapTile", StringComparison.OrdinalIgnoreCase);
                 compressedTexture.wrapMode = compressedClamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
-                compressedTexture.SetCompressedData(compressedData, compressedFormat, compressedMips, compressedSwizzle, path);
+                compressedTexture.SetCompressedData(compressedData, compressedFormat, compressedMips, compressedSwizzle, compressedSourcePath);
                 compressedTexture.SetMipmapped(compressedMips > 1);
                 compressedTexture.Apply();
                 textureCache[path] = compressedTexture;
                 return compressedTexture;
             }
 
+            // Si la comparación no pudo confirmar el DDS, el raster ya
+            // decodificado es el fallback seguro y no se vuelve a leer el PNG.
+            if (looseRgba is not null)
+            {
+                return CreateLooseTexture(path, looseRelative, looseTexturePath, looseWidth, looseHeight, looseRgba);
+            }
+
             if (!RimWorld.Engine.TextureLibrary.TryLoad(path, out int width, out int height, out byte[] rgba))
             {
                 return null;
             }
-
 
             var texture = new Texture2D(width, height);
             string normalized = path.Replace('\\', '/').Trim('/');
@@ -801,9 +987,72 @@ namespace UnityEngine
                          string.Equals(normalized, "World/CurrentMapTile", StringComparison.OrdinalIgnoreCase);
             texture.wrapMode = clamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             texture.SetRgbaData(rgba, width, height, TextureFormat.RGBA32);
+            texture.SetCpuFallbackPath(path);
             texture.Apply();
             textureCache[path] = texture;
             return texture;
+        }
+
+        private static bool TryLoadOriginalCompressed(
+            string resourcePath,
+            out int width,
+            out int height,
+            out byte[] data,
+            out int format,
+            out int mipLevels,
+            out int swizzle,
+            out string sourcePath)
+        {
+            width = 0;
+            height = 0;
+            data = null;
+            format = 0;
+            mipLevels = 0;
+            swizzle = 0;
+            sourcePath = resourcePath;
+            string ddsPath = RimWorld.Engine.TextureLibrary.ResolveTextureFilePath(resourcePath);
+            if (ddsPath is null
+                || (!ddsPath.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)
+                    && !ddsPath.EndsWith(".dds.split", StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            // CoreRuntime hace la comparacion del overlay con el raster ya
+            // decodificado; no hay que decodificar el PNG otra vez aqui.
+            if (!RimWorld.Engine.TextureLibrary.TryLoadCompressedFile(ddsPath, out width, out height, out data, out format, out mipLevels, out swizzle))
+            {
+                return false;
+            }
+
+            sourcePath = ddsPath;
+            return true;
+        }
+
+        private static Texture2D CreateLooseTexture(
+            string path,
+            string looseRelative,
+            string looseTexturePath,
+            int width,
+            int height,
+            byte[] rgba)
+        {
+            var looseTexture = new Texture2D(width, height);
+            looseTexture.name = Path.GetFileNameWithoutExtension(looseRelative);
+            looseTexture.filterMode = FilterMode.Bilinear;
+            bool looseClamp = looseRelative.StartsWith("UI/", StringComparison.OrdinalIgnoreCase) ||
+                             looseRelative.StartsWith("Things/", StringComparison.OrdinalIgnoreCase) ||
+                             looseRelative.StartsWith("World/Hills/", StringComparison.OrdinalIgnoreCase) ||
+                             looseRelative.StartsWith("World/Landmarks/", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(looseRelative, "World/MouseTile", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(looseRelative, "World/SelectedTile", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(looseRelative, "World/CurrentMapTile", StringComparison.OrdinalIgnoreCase);
+            looseTexture.wrapMode = looseClamp ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+            looseTexture.SetRgbaData(rgba, width, height, TextureFormat.RGBA32);
+            looseTexture.SetCpuFallbackPath(looseTexturePath);
+            looseTexture.Apply();
+            textureCache[path] = looseTexture;
+            return looseTexture;
         }
 
         private static readonly Dictionary<string, Object> dummyCache = new(StringComparer.Ordinal);

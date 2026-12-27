@@ -72,7 +72,7 @@ public sealed class GameLayout
         if (requireSupportedVersion && !CompatibilityCatalog.IsSupportedVersion(version))
         {
             errorCode = "unsupported_version";
-            errorMessage = $"Versión de RimWorld no soportada: '{version}'. OptimizerGL solo admite '{CompatibilityCatalog.SupportedGameVersion}'.";
+            errorMessage = $"Versión de RimWorld no soportada: '{version}'. OptimizerGL admite: '{CompatibilityCatalog.SupportedVersionsLabel}'.";
             return false;
         }
         string managed = null;
@@ -131,15 +131,14 @@ public sealed class GameLayout
         }
         string resourcesAssets = Path.Combine(layout.DataPath, "resources.assets");
         string resourcesResS = Path.Combine(layout.DataPath, "resources.assets.resS");
-        if (File.Exists(resourcesAssets) && File.Exists(resourcesResS))
+        if (!File.Exists(resourcesAssets) || !File.Exists(resourcesResS))
         {
-            layout.ResourcesAssetsPath = resourcesAssets;
-            layout.ResourcesResSPath = resourcesResS;
+            errorCode = "resources_missing";
+            errorMessage = $"Faltan resources.assets y/o resources.assets.resS en {layout.DataPath}; la copia está incompleta.";
+            return false;
         }
-        else
-        {
-            layout.Warnings.Add($"No se encontraron resources.assets/.resS en {layout.DataPath}; la huella se calcula sin overlays de Unity");
-        }
+        layout.ResourcesAssetsPath = resourcesAssets;
+        layout.ResourcesResSPath = resourcesResS;
         foreach (string dlc in CompatibilityCatalog.KnownDlc)
         {
             string dlcZip = Path.Combine(full, "Data", dlc, "Assets.zip");

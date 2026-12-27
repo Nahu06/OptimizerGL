@@ -300,6 +300,10 @@ public sealed partial class GlGraphics
             || item.InstanceCount != 0
             || item.Additive != 0
             || !item.DepthTest
+            || item.CullMode != MeshDrawItem.CullBack
+            || !item.FlipTextureST
+            || item.TextureWrapOverrides is not null
+            || !string.IsNullOrEmpty(item.KeywordVariant)
             || !IsIdentityModel(item))
         {
             return false;
@@ -354,6 +358,10 @@ public sealed partial class GlGraphics
             || item.Glow != 0
             || item.InstanceCount != 0
             || !item.DepthTest
+            || item.CullMode != MeshDrawItem.CullBack
+            || !item.FlipTextureST
+            || item.TextureWrapOverrides is not null
+            || !string.IsNullOrEmpty(item.KeywordVariant)
             || ResolveBlendMode(item) != 0)
         {
             return false;

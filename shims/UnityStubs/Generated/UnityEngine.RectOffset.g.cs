@@ -2,10 +2,46 @@ namespace UnityEngine
 {
     public unsafe class RectOffset
     {
-        public RectOffset() { }
-        public global::System.Int32 get_left() { global::RimWorld.Engine.Missing.Method("UnityEngine.RectOffset.get_left"); return default; }
-        public global::System.Int32 get_top() { global::RimWorld.Engine.Missing.Method("UnityEngine.RectOffset.get_top"); return default; }
-        public global::System.Int32 get_horizontal() { global::RimWorld.Engine.Missing.Method("UnityEngine.RectOffset.get_horizontal"); return default; }
-        public global::System.Int32 get_vertical() { global::RimWorld.Engine.Missing.Method("UnityEngine.RectOffset.get_vertical"); return default; }
+        public RectOffset()
+        {
+        }
+
+        public RectOffset(int left, int right, int top, int bottom)
+        {
+            this.left = left;
+            this.right = right;
+            this.top = top;
+            this.bottom = bottom;
+        }
+
+        public int left { get; set; }
+        public int right { get; set; }
+        public int top { get; set; }
+        public int bottom { get; set; }
+        public int horizontal => left + right;
+        public int vertical => top + bottom;
+
+        public Rect Add(Rect rect)
+        {
+            return Rect.MinMaxRect(
+                rect.xMin - left,
+                rect.yMin - top,
+                rect.xMax + right,
+                rect.yMax + bottom);
+        }
+
+        public Rect Remove(Rect rect)
+        {
+            return Rect.MinMaxRect(
+                rect.xMin + left,
+                rect.yMin + top,
+                rect.xMax - right,
+                rect.yMax - bottom);
+        }
+
+        public override string ToString()
+        {
+            return $"RectOffset (l:{left} r:{right} t:{top} b:{bottom})";
+        }
     }
 }

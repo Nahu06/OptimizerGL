@@ -7,13 +7,13 @@ Este documento define el contenido mínimo de cada release de OptimizerGL. El sc
 ```markdown
 # OptimizerGL <versión>
 
-Versión soportada de RimWorld: **1.7.5028 rev893** (con los 5 DLC oficiales).
+Versión soportada de RimWorld: **1.7.5041 rev1065** (con los 5 DLC oficiales).
 
 ## Paquete
 
 - `OptimizerGL-<versión>-x86_64.AppImage`
 - SHA-256: `<hash>`
-- Requiere una copia legítima de RimWorld 1.7.5028 rev893.
+- Requiere una copia legítima de RimWorld 1.7.5041 rev1065.
 
 ## Cambios
 
@@ -34,7 +34,7 @@ OptimizerGL es un proyecto independiente y no oficial. No está afiliado, patroc
 
 ## Obligatorio antes de publicar
 
-- [ ] `Version.txt` soportada y huella en el catálogo (`1.7.5028 rev893` + 5 DLC).
+- [ ] `Version.txt` soportada y huella en el catálogo (`1.7.5041 rev1065` + 5 DLC).
 - [ ] AppImage generado con `./scripts/package-appimage.sh "<RimWorld>"`.
 - [ ] SHA-256 verificado y publicado.
 - [ ] Aviso literal de Ludeon incluido en las notas y visible en la UI.

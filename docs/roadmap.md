@@ -91,7 +91,7 @@ Tareas:
 
 Estado: **completada e integrada**. Ver [`compatibilidad.md`](compatibilidad.md).
 
-- [x] Tabla de versiones soportadas con huellas (`CompatibilityCatalog.KnownFingerprints` + `versions.json`; huella verificada de `1.7.5028 rev893` con los 5 DLC).
+- [x] Tabla de versiones soportadas con huellas (`CompatibilityCatalog.KnownFingerprints` + `versions.json`; huella verificada de `1.7.5041 rev1065` con los 5 DLC).
 - [x] Verificación de versión, manifiesto, huella, DLC y conteos de assets al arrancar en launcher y motor (`OptimizerGL.Compat`); `--compat-check`; códigos de error y `data/logs/compatibility.log`.
 - [x] Invalidación de cachés por huella/versión/extractor/motor/schema (`data/cache/<namespace>/{glcache,atlascache}`), recuperación de cachés corruptas con aviso y botón **Borrar cachés** en el launcher.
 - [x] Parches Harmony defensivos: `PatchAudit` distingue críticos/opcionales, registra `[compat][patch-missing]`/`[compat][patch-failed]`, escribe `data/logs/patches.log` y falla con código 4 si un crítico falta; perfiladores opcionales también registran objetivos faltantes.

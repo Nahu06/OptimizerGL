@@ -213,8 +213,16 @@ namespace UnityEngine
         public float xMax { get => x + width; set => width = value - x; }
         public float yMax { get => y + height; set => height = value - y; }
         public Vector2 center => new Vector2(x + width / 2f, y + height / 2f);
-        public Vector2 min => new Vector2(xMin, yMin);
-        public Vector2 max => new Vector2(xMax, yMax);
+        public Vector2 min
+        {
+            get => new Vector2(xMin, yMin);
+            set { xMin = value.x; yMin = value.y; }
+        }
+        public Vector2 max
+        {
+            get => new Vector2(xMax, yMax);
+            set { xMax = value.x; yMax = value.y; }
+        }
         public Vector2 position { get => new Vector2(x, y); set { x = value.x; y = value.y; } }
         public Vector2 size { get => new Vector2(width, height); set { width = value.x; height = value.y; } }
         public bool Contains(Vector2 point) => point.x >= xMin && point.x < xMax && point.y >= yMin && point.y < yMax;

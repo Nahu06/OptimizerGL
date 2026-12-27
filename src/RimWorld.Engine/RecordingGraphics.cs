@@ -12,7 +12,14 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
         public int Texture;
         public int MaskTexture;
         public int UiMode;
-        public float[] Corners;
+        public float X0;
+        public float Y0;
+        public float X1;
+        public float Y1;
+        public float X2;
+        public float Y2;
+        public float X3;
+        public float Y3;
         public float X;
         public float Y;
         public float Width;
@@ -26,6 +33,8 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
         public uint ColorTwo;
         public string Text;
         public string FontName;
+        public TaskCompletionSource<byte[]> Readback;
+        public TaskCompletionSource<bool> BlitCompletion;
         public int FontSize;
         public int Alignment;
         public bool WordWrap;
@@ -38,7 +47,7 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
             switch (Kind)
             {
                 case 0:
-                    inner.DrawUiQuad(Texture, MaskTexture, UiMode, Corners, U0, V0, U1, V1, Color, MatColor, ColorTwo);
+                    inner.DrawUiQuad(Texture, MaskTexture, UiMode, X0, Y0, X1, Y1, X2, Y2, X3, Y3, U0, V0, U1, V1, Color, MatColor, ColorTwo);
                     break;
                 case 1:
                     inner.DrawTexture(Texture, X, Y, Width, Height, U0, V0, U1, V1, Color);
@@ -53,7 +62,44 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
                     inner.ResetClip();
                     break;
                 case 5:
-                    inner.BlitToRenderTarget(MaskTexture, Texture, X, Y, Width, Height, U0, V0, U1, V1, Color);
+                    if (BlitCompletion is null)
+                    {
+                        inner.BlitToRenderTarget(MaskTexture, Texture, X, Y, Width, Height, U0, V0, U1, V1, Color);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            BlitCompletion.TrySetResult(inner.BlitToRenderTargetAndWait(MaskTexture, Texture, X, Y, Width, Height, U0, V0, U1, V1, Color));
+                        }
+                        catch (Exception exception)
+                        {
+                            BlitCompletion.TrySetException(exception);
+                            throw;
+                        }
+                    }
+                    break;
+                case 8:
+                    try
+                    {
+                        bool result = inner.BlitFramebuffer(Texture, MaskTexture);
+                        BlitCompletion?.TrySetResult(result);
+                    }
+                    catch (Exception exception)
+                    {
+                        BlitCompletion?.TrySetException(exception);
+                        throw;
+                    }
+                    break;
+                case 9:
+                    try
+                    {
+                        Readback?.TrySetResult(inner.ReadTexturePixels(Texture));
+                    }
+                    catch (Exception exception)
+                    {
+                        Readback?.TrySetException(exception);
+                    }
                     break;
             }
         }
@@ -63,18 +109,23 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
     {
         public uint ClearColor;
         public bool HasClear;
+        public bool SwapOnConsume;
         public List<MeshDrawItem> Meshes = new();
         public readonly List<RenderCommand> Commands = new();
         public readonly Stack<RenderCommand> CommandPool = new();
 
         public RenderCommand RentCommand()
         {
-            return CommandPool.Count == 0 ? new RenderCommand() : CommandPool.Pop();
+            RenderCommand command = CommandPool.Count == 0 ? new RenderCommand() : CommandPool.Pop();
+            command.Readback = null;
+            command.BlitCompletion = null;
+            return command;
         }
 
         public void ClearForReuse()
         {
             HasClear = false;
+            SwapOnConsume = false;
             for (int i = 0; i < Commands.Count; i++)
             {
                 CommandPool.Push(Commands[i]);
@@ -87,6 +138,7 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
     private readonly GlGraphics inner;
     private RenderFrameBundle writeBundle = new();
     private RenderFrameBundle readBundle = new();
+    private readonly object bundleGate = new();
     private readonly AutoResetEvent bundleReady = new(false);
     private readonly AutoResetEvent bundleConsumed = new(true);
     private readonly object displayChangeGate = new();
@@ -96,6 +148,8 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
     private int pendingDisplayRefreshRate;
     private DisplayWindowMode pendingDisplayMode;
     private volatile bool shutdownRequested;
+    private bool bundleInFlight;
+    private bool consumedLatchDrained;
     private volatile Exception renderFailure;
     private Thread renderThread;
     private bool disposed;
@@ -160,7 +214,11 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
                 }
 
                 inner.EndGpuFrameTiming();
-                inner.SwapBuffersOnRenderThread();
+                if (bundle.SwapOnConsume)
+                {
+                    inner.SwapBuffersOnRenderThread();
+                }
+
                 bundle.ClearForReuse();
                 bundleConsumed.Set();
             }
@@ -194,87 +252,166 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
 
     public void Clear(uint rgba)
     {
-        writeBundle.ClearColor = rgba;
-        writeBundle.HasClear = true;
+        lock (bundleGate)
+        {
+            writeBundle.ClearColor = rgba;
+            writeBundle.HasClear = true;
+        }
     }
 
-    public void DrawUiQuad(int texture, int maskTexture, int uiMode, float[] corners, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
+    public void DrawUiQuad(int texture, int maskTexture, int uiMode, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
     {
-        if (corners is null || corners.Length < 8)
+        lock (bundleGate)
         {
-            return;
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 0;
+            command.Texture = texture;
+            command.MaskTexture = maskTexture;
+            command.UiMode = uiMode;
+            command.X0 = x0;
+            command.Y0 = y0;
+            command.X1 = x1;
+            command.Y1 = y1;
+            command.X2 = x2;
+            command.Y2 = y2;
+            command.X3 = x3;
+            command.Y3 = y3;
+            command.U0 = u0;
+            command.V0 = v0;
+            command.U1 = u1;
+            command.V1 = v1;
+            command.Color = vColor;
+            command.MatColor = matColor;
+            command.ColorTwo = colorTwo;
+            writeBundle.Commands.Add(command);
         }
-
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 0;
-        command.Texture = texture;
-        command.MaskTexture = maskTexture;
-        command.UiMode = uiMode;
-        command.Corners = (float[])corners.Clone();
-        command.U0 = u0;
-        command.V0 = v0;
-        command.U1 = u1;
-        command.V1 = v1;
-        command.Color = vColor;
-        command.MatColor = matColor;
-        command.ColorTwo = colorTwo;
-        writeBundle.Commands.Add(command);
     }
 
     public void BlitToRenderTarget(int targetTextureId, int texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint rgba)
     {
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 5;
-        command.MaskTexture = targetTextureId;
-        command.Texture = texture;
-        command.X = x;
-        command.Y = y;
-        command.Width = width;
-        command.Height = height;
-        command.U0 = u0;
-        command.V0 = v0;
-        command.U1 = u1;
-        command.V1 = v1;
-        command.Color = rgba;
-        writeBundle.Commands.Add(command);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 5;
+            command.MaskTexture = targetTextureId;
+            command.Texture = texture;
+            command.X = x;
+            command.Y = y;
+            command.Width = width;
+            command.Height = height;
+            command.U0 = u0;
+            command.V0 = v0;
+            command.U1 = u1;
+            command.V1 = v1;
+            command.Color = rgba;
+            writeBundle.Commands.Add(command);
+        }
+    }
+
+    public bool BlitToRenderTargetAndWait(int targetTextureId, int texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint rgba)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 5;
+            command.MaskTexture = targetTextureId;
+            command.Texture = texture;
+            command.X = x;
+            command.Y = y;
+            command.Width = width;
+            command.Height = height;
+            command.U0 = u0;
+            command.V0 = v0;
+            command.U1 = u1;
+            command.V1 = v1;
+            command.Color = rgba;
+            command.BlitCompletion = completion;
+            writeBundle.Commands.Add(command);
+        }
+
+        FlushPending();
+        return completion.Task.GetAwaiter().GetResult();
+    }
+
+    public bool BlitFramebuffer(int sourceId, int targetId)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 8;
+            command.Texture = sourceId;
+            command.MaskTexture = targetId;
+            command.BlitCompletion = completion;
+            writeBundle.Commands.Add(command);
+        }
+
+        FlushPending();
+        return completion.Task.GetAwaiter().GetResult();
+    }
+
+    public Task<byte[]> ReadTexturePixelsAsync(int textureId)
+    {
+        return Task.Run(async () =>
+        {
+            var completion = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (bundleGate)
+            {
+                RenderCommand command = writeBundle.RentCommand();
+                command.Kind = 9;
+                command.Texture = textureId;
+                command.Readback = completion;
+                writeBundle.Commands.Add(command);
+            }
+
+            FlushPending();
+            return await completion.Task.ConfigureAwait(false);
+        });
     }
 
     public void DrawTexture(int texture, float x, float y, float width, float height, float u0, float v0, float u1, float v1, uint rgba)
     {
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 1;
-        command.Texture = texture;
-        command.X = x;
-        command.Y = y;
-        command.Width = width;
-        command.Height = height;
-        command.U0 = u0;
-        command.V0 = v0;
-        command.U1 = u1;
-        command.V1 = v1;
-        command.Color = rgba;
-        writeBundle.Commands.Add(command);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 1;
+            command.Texture = texture;
+            command.X = x;
+            command.Y = y;
+            command.Width = width;
+            command.Height = height;
+            command.U0 = u0;
+            command.V0 = v0;
+            command.U1 = u1;
+            command.V1 = v1;
+            command.Color = rgba;
+            writeBundle.Commands.Add(command);
+        }
     }
 
     public void DrawText(string text, float x, float y, float width, float height, string fontName, int fontSize, uint rgba, int alignment, bool wordWrap, bool richText = false, int fontStyle = 0, uint baseStyleRgba = 0xFFFFFFFF, float textScale = 1f)
     {
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 2;
-        command.Text = text ?? string.Empty;
-        command.X = x;
-        command.Y = y;
-        command.Width = width;
-        command.Height = height;
-        command.FontName = fontName ?? string.Empty;
-        command.FontSize = fontSize;
-        command.Color = rgba;
-        command.Alignment = alignment;
-        command.WordWrap = wordWrap;
-        command.RichText = richText;
-        command.FontStyle = fontStyle;
-        command.MatColor = baseStyleRgba;
-        command.TextScale = textScale;
-        writeBundle.Commands.Add(command);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 2;
+            command.Text = text ?? string.Empty;
+            command.X = x;
+            command.Y = y;
+            command.Width = width;
+            command.Height = height;
+            command.FontName = fontName ?? string.Empty;
+            command.FontSize = fontSize;
+            command.Color = rgba;
+            command.Alignment = alignment;
+            command.WordWrap = wordWrap;
+            command.RichText = richText;
+            command.FontStyle = fontStyle;
+            command.MatColor = baseStyleRgba;
+            command.TextScale = textScale;
+            writeBundle.Commands.Add(command);
+        }
     }
 
     public void MeasureText(string text, string fontName, int fontSize, float wrapWidth, out float width, out float height, bool richText = false, int fontStyle = 0)
@@ -284,25 +421,34 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
 
     public void SetClip(float x, float y, float width, float height)
     {
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 3;
-        command.X = x;
-        command.Y = y;
-        command.Width = width;
-        command.Height = height;
-        writeBundle.Commands.Add(command);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 3;
+            command.X = x;
+            command.Y = y;
+            command.Width = width;
+            command.Height = height;
+            writeBundle.Commands.Add(command);
+        }
     }
 
     public void ResetClip()
     {
-        RenderCommand command = writeBundle.RentCommand();
-        command.Kind = 4;
-        writeBundle.Commands.Add(command);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 4;
+            writeBundle.Commands.Add(command);
+        }
     }
 
     public void FlushMeshes()
     {
-        writeBundle.Meshes = EngineMeshQueue.Drain();
+        lock (bundleGate)
+        {
+            writeBundle.Meshes = EngineMeshQueue.Drain();
+        }
     }
 
     public void Present()
@@ -313,16 +459,33 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
         }
 
         long waitStart = PerformanceDiagnostics.BeginTimedOperation();
-        bundleConsumed.WaitOne();
-        PerformanceDiagnostics.RecordPhase(FramePhase.PresentWait, waitStart);
-        if (renderFailure is not null)
+        lock (bundleGate)
         {
-            throw new InvalidOperationException("render thread failed", renderFailure);
+            if (!consumedLatchDrained)
+            {
+                bundleConsumed.WaitOne();
+                consumedLatchDrained = true;
+            }
+
+            if (bundleInFlight)
+            {
+                bundleConsumed.WaitOne();
+                bundleInFlight = false;
+            }
+
+            PerformanceDiagnostics.RecordPhase(FramePhase.PresentWait, waitStart);
+            if (renderFailure is not null)
+            {
+                throw new InvalidOperationException("render thread failed", renderFailure);
+            }
+
+            ApplyPendingDisplayChange();
+            writeBundle.SwapOnConsume = true;
+            (writeBundle, readBundle) = (readBundle, writeBundle);
+            bundleReady.Set();
+            bundleInFlight = true;
         }
 
-        ApplyPendingDisplayChange();
-        (writeBundle, readBundle) = (readBundle, writeBundle);
-        bundleReady.Set();
         inner.PumpEventsOnMainThread();
     }
 
@@ -347,6 +510,45 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
         }
 
         inner.SetResolution(width, height, mode, refreshRate);
+    }
+
+    public void FlushPending()
+    {
+        lock (bundleGate)
+        {
+            if (renderFailure is not null)
+            {
+                throw new InvalidOperationException("render thread failed", renderFailure);
+            }
+
+            if (!consumedLatchDrained)
+            {
+                bundleConsumed.WaitOne();
+                consumedLatchDrained = true;
+            }
+
+            if (bundleInFlight)
+            {
+                bundleConsumed.WaitOne();
+                bundleInFlight = false;
+            }
+
+            if (renderFailure is not null)
+            {
+                throw new InvalidOperationException("render thread failed", renderFailure);
+            }
+
+            writeBundle.SwapOnConsume = false;
+            (writeBundle, readBundle) = (readBundle, writeBundle);
+            bundleReady.Set();
+            bundleInFlight = true;
+            bundleConsumed.WaitOne();
+            bundleInFlight = false;
+            if (renderFailure is not null)
+            {
+                throw new InvalidOperationException("render thread failed", renderFailure);
+            }
+        }
     }
 
     public void Dispose()

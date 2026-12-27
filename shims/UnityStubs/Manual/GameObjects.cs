@@ -39,7 +39,24 @@ namespace UnityEngine
         }
 
         public Transform transform => transformValue;
-        public bool activeInHierarchy => active;
+        public bool activeInHierarchy
+        {
+            get
+            {
+                if (!active)
+                {
+                    return false;
+                }
+
+                Transform parent = transform.parent;
+                if (parent is null)
+                {
+                    return true;
+                }
+
+                return !parent.IsDestroyedFlag && parent.gameObject is not null && parent.gameObject.activeInHierarchy;
+            }
+        }
         public int layer { get => layerValue; set => layerValue = value; }
 
         private void Setup()
@@ -50,11 +67,21 @@ namespace UnityEngine
             components.Add(transformValue);
         }
 
-        public T AddComponent<T>() where T : Component, new()
+        private void AttachComponent(Component component)
         {
-            var component = new T();
             component.Attach(this);
             components.Add(component);
+            if (component is MonoBehaviour && activeInHierarchy && !component.lifecycleAwake)
+            {
+                component.lifecycleAwake = true;
+                InvokeMessage(component, "Awake");
+            }
+        }
+
+        public T AddComponent<T>() where T : Component
+        {
+            var component = (T)Activator.CreateInstance(typeof(T));
+            AttachComponent(component);
             if (component is AudioListener listener)
             {
                 AudioListener.Register(listener);
@@ -65,8 +92,7 @@ namespace UnityEngine
         public Component AddComponent(Type type)
         {
             var component = (Component)Activator.CreateInstance(type);
-            component.Attach(this);
-            components.Add(component);
+            AttachComponent(component);
             if (component is AudioListener listener)
             {
                 AudioListener.Register(listener);
@@ -235,16 +261,46 @@ namespace UnityEngine
             return new GameObject(type.ToString());
         }
 
+        internal static IEnumerable<Object> EnumerateAllObjects()
+        {
+            foreach (GameObject gameObject in allObjects.ToArray())
+            {
+                if (gameObject is null || gameObject.IsDestroyedFlag)
+                {
+                    continue;
+                }
+
+                yield return gameObject;
+                foreach (Component component in gameObject.components.ToArray())
+                {
+                    if (component is not null && !component.IsDestroyedFlag)
+                    {
+                        yield return component;
+                    }
+                }
+            }
+        }
+
         public static void TickLifecycle(object exclude)
         {
             var objects = allObjects.ToArray();
             foreach (var gameObject in objects)
             {
-                bool gameObjectGone = gameObject == null;
+                if (gameObject is null)
+                {
+                    continue;
+                }
+
+                bool gameObjectGone = gameObject.IsDestroyedFlag;
                 var snapshot = gameObject.components.ToArray();
                 foreach (var component in snapshot)
                 {
-                    if (component == null || gameObjectGone)
+                    if (component is null)
+                    {
+                        continue;
+                    }
+
+                    if (gameObjectGone || component.IsDestroyedFlag)
                     {
                         if (!component.lifecycleDestroyed)
                         {
@@ -451,11 +507,12 @@ namespace UnityEngine
         private Quaternion rotationValue = Quaternion.identity;
         private Vector3 scaleValue = Vector3.one;
         private Transform parentValue;
+        private readonly List<Transform> children = new();
 
         public Vector3 position
         {
-            get => parentValue is null ? positionValue : parentValue.position + positionValue;
-            set => positionValue = parentValue is null ? value : value - parentValue.position;
+            get => parentValue is null ? positionValue : parentValue.localToWorldMatrix.MultiplyPoint3x4(positionValue);
+            set => positionValue = parentValue is null ? value : parentValue.worldToLocalMatrix.MultiplyPoint3x4(value);
         }
 
         public Vector3 localPosition
@@ -466,8 +523,8 @@ namespace UnityEngine
 
         public Quaternion rotation
         {
-            get => rotationValue;
-            set => rotationValue = value;
+            get => parentValue is null ? rotationValue : parentValue.rotation * rotationValue;
+            set => rotationValue = parentValue is null ? value : Quaternion.Inverse(parentValue.rotation) * value;
         }
 
         public Quaternion localRotation
@@ -485,7 +542,7 @@ namespace UnityEngine
         public Transform parent
         {
             get => parentValue;
-            set => parentValue = value;
+            set => SetParent(value, true);
         }
 
         public Vector3 forward => rotation * new Vector3(0f, 0f, 1f);
@@ -495,26 +552,143 @@ namespace UnityEngine
             ? Matrix4x4.TRS(positionValue, rotationValue, scaleValue)
             : parentValue.localToWorldMatrix * Matrix4x4.TRS(positionValue, rotationValue, scaleValue);
         public Matrix4x4 worldToLocalMatrix => Matrix4x4.Inverse(localToWorldMatrix);
-        public int childCount => 0;
+        public int childCount => children.Count;
 
         public void SetParent(Transform p)
         {
-            parentValue = p;
+            SetParent(p, true);
         }
 
         public void SetParent(Transform p, bool worldPositionStays)
         {
+            if (ReferenceEquals(p, this) || IsDescendantOf(p, this))
+            {
+                throw new ArgumentException("Un transform no puede ser su propio ancestro.", nameof(p));
+            }
+
+            Vector3 worldPosition = default;
+            Quaternion worldRotation = default;
+            Vector3 worldScale = default;
+            if (worldPositionStays)
+            {
+                worldPosition = position;
+                worldRotation = rotation;
+                worldScale = GetWorldScale();
+            }
+
+            if (parentValue is not null)
+            {
+                parentValue.children.Remove(this);
+            }
+
             parentValue = p;
+            if (parentValue is not null && !parentValue.children.Contains(this))
+            {
+                parentValue.children.Add(this);
+            }
+
+            if (!worldPositionStays)
+            {
+                return;
+            }
+
+            positionValue = parentValue is null
+                ? worldPosition
+                : parentValue.worldToLocalMatrix.MultiplyPoint3x4(worldPosition);
+            rotationValue = parentValue is null
+                ? worldRotation
+                : Quaternion.Inverse(parentValue.rotation) * worldRotation;
+
+            Vector3 parentScale = parentValue is null ? Vector3.one : parentValue.GetWorldScale();
+            scaleValue = new Vector3(
+                SafeDivide(worldScale.x, parentScale.x),
+                SafeDivide(worldScale.y, parentScale.y),
+                SafeDivide(worldScale.z, parentScale.z));
         }
 
         public Transform GetChild(int index)
         {
-            return null;
+            return children[index];
         }
 
         public Transform Find(string name)
         {
-            return null;
+            if (string.IsNullOrEmpty(name))
+            {
+                return null;
+            }
+
+            string[] parts = name.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            Transform current = this;
+            foreach (string part in parts)
+            {
+                Transform next = null;
+                foreach (Transform child in current.children)
+                {
+                    if (child.gameObject is not null && string.Equals(child.gameObject.name, part, StringComparison.Ordinal))
+                    {
+                        next = child;
+                        break;
+                    }
+                }
+
+                if (next is null)
+                {
+                    return null;
+                }
+
+                current = next;
+            }
+
+            return current;
+        }
+
+        internal override void OnDestroyed()
+        {
+            if (parentValue is not null)
+            {
+                parentValue.children.Remove(this);
+                parentValue = null;
+            }
+
+            foreach (Transform child in children)
+            {
+                if (child is not null)
+                {
+                    child.parentValue = null;
+                }
+            }
+
+            children.Clear();
+            base.OnDestroyed();
+        }
+
+        private static bool IsDescendantOf(Transform candidate, Transform ancestor)
+        {
+            for (Transform current = candidate; current is not null; current = current.parentValue)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private Vector3 GetWorldScale()
+        {
+            Matrix4x4 matrix = localToWorldMatrix;
+            return new Vector3(
+                new Vector3(matrix.m00, matrix.m10, matrix.m20).magnitude,
+                new Vector3(matrix.m01, matrix.m11, matrix.m21).magnitude,
+                new Vector3(matrix.m02, matrix.m12, matrix.m22).magnitude);
+        }
+
+        private static float SafeDivide(float value, float divisor)
+        {
+            return MathF.Abs(divisor) > 1e-8f ? value / divisor : 0f;
         }
     }
+
 }

@@ -49,7 +49,7 @@ public static class VersionStatus
 
 public static class VersionCatalog
 {
-    public static string SupportedVersion { get; private set; } = "1.7.5028 rev893";
+    public static string SupportedVersion { get; private set; } = "1.7.5041 rev1065";
     public static List<VersionEntry> Entries { get; private set; } = new();
 
     static VersionCatalog()
@@ -69,7 +69,7 @@ public static class VersionCatalog
                 VersionCatalogFile file = JsonSerializer.Deserialize<VersionCatalogFile>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (file is not null && file.Entries is not null && file.Entries.Count > 0)
                 {
-                    SupportedVersion = string.IsNullOrWhiteSpace(file.SupportedVersion) ? "1.7.5028 rev893" : file.SupportedVersion.Trim();
+                    SupportedVersion = string.IsNullOrWhiteSpace(file.SupportedVersion) ? "1.7.5041 rev1065" : file.SupportedVersion.Trim();
                     Entries = file.Entries;
                     return;
                 }
@@ -80,7 +80,7 @@ public static class VersionCatalog
         }
         Entries = new List<VersionEntry>
         {
-            new() { Version = "1.7.5028 rev893", Status = VersionStatus.Verified, Label = "Verificada / jugable", Notes = "Versión objetivo validada: menú, carga de partida y planeta con OptimizerGL.", Fingerprint = "sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350" },
+            new() { Version = "1.7.5041 rev1065", Status = VersionStatus.Verified, Label = "Catalogada / pendiente validación", Notes = "Versión principal; huella catalogada, pendiente de validación visual y de rendimiento.", Fingerprint = "sha256:57af756efd13916a0c9fb9a90e7af39e3613f43717ea5af73ba20e65880588ba" },
             new() { Version = "1.7.x (otras builds)", Status = VersionStatus.Untested, Label = "Nueva / sin probar", Notes = "Cualquier otra build de la línea 1.7 se detecta en amarillo hasta verificarla." },
             new() { Version = "1.6.4871 rev586", Status = VersionStatus.Incompatible, Label = "No compatible", Notes = "Versión anterior: el motor está acoplado a los internals de 1.7." },
             new() { Version = "1.8+ (futuras versiones)", Status = VersionStatus.InDevelopment, Label = "En desarrollo", Notes = "Sin soporte todavía; pendiente de adaptación." }

@@ -261,6 +261,7 @@ public sealed partial class GlGraphics
         quad.Uvs2 = Array.Empty<float>();
         quad.TextureId = group.TargetId;
         quad.TerrainMode = group.QuadMode;
+        quad.CullMode = MeshDrawItem.CullNone;
         quad.CameraPass = baseItem.CameraPass;
         quad.RenderQueue = baseItem.RenderQueue;
         quad.DepthTest = baseItem.DepthTest;

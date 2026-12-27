@@ -1,6 +1,18 @@
 <Solution>
   <Project Path="Brutal.Vulkan/Brutal.Vulkan.csproj" />
   <Project Path="UnityStubs/UnityStubs.csproj" />
+  <Project Path="UnityFacades/UnityEngine/UnityEngine.csproj" />
+  <Project Path="UnityFacades/UnityEngine.AssetBundleModule/UnityEngine.AssetBundleModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.AudioModule/UnityEngine.AudioModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.CoreModule/UnityEngine.CoreModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.ImageConversionModule/UnityEngine.ImageConversionModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.IMGUIModule/UnityEngine.IMGUIModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.InputLegacyModule/UnityEngine.InputLegacyModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.ParticleSystemModule/UnityEngine.ParticleSystemModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.PhysicsModule/UnityEngine.PhysicsModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.TextRenderingModule/UnityEngine.TextRenderingModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.TilemapModule/UnityEngine.TilemapModule.csproj" />
+  <Project Path="UnityFacades/UnityEngine.UnityWebRequestModule/UnityEngine.UnityWebRequestModule.csproj" />
   <Project Path="Waylith/Waylith.csproj" />
   <Project Path="Waylith.AssetBake/Waylith.AssetBake.csproj" />
   <Project Path="Waylith.Windowing/Waylith.Windowing.csproj" />

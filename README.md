@@ -39,7 +39,7 @@ Para usarlo necesitás una copia legítima de RimWorld. El launcher te pide la c
 ## Requisitos
 
 - Linux x64 (la distribución principal es AppImage).
-- Una copia legítima de **RimWorld 1.7.5028 rev893** con los DLC oficiales.
+- Una copia legítima de **RimWorld 1.7.5041 rev1065** con los DLC oficiales.
 - Para compilar desde el código: .NET 10 SDK.
 
 ## Descarga y uso
@@ -47,8 +47,8 @@ Para usarlo necesitás una copia legítima de RimWorld. El launcher te pide la c
 Descargá el AppImage desde la sección de [releases del repositorio](https://github.com/Nahu06/OptimizerGL/releases/latest).
 
 ```bash
-chmod +x OptimizerGL-0.3.2-x86_64.AppImage
-./OptimizerGL-0.3.2-x86_64.AppImage
+chmod +x OptimizerGL-0.3.8-x86_64.AppImage
+./OptimizerGL-0.3.8-x86_64.AppImage
 ```
 
 1. En **Inicio**, elegí la carpeta de tu copia de RimWorld.
@@ -120,6 +120,7 @@ OptimizerGL/
 - [`docs/empaquetado.md`](docs/empaquetado.md) — AppImage, layout, actualización y requisitos de empaquetado.
 - [`docs/cli-y-rutas.md`](docs/cli-y-rutas.md) — opciones de línea de comandos y rutas portables.
 - [`docs/extractor.md`](docs/extractor.md) — extractor local de assets y manifiesto.
+- [`docs/ab-matrix.md`](docs/ab-matrix.md) — matriz A/B OpenGL aislada, casos opt-in y reportes.
 - [`docs/privacidad-y-seguridad.md`](docs/privacidad-y-seguridad.md) — datos locales, red y reporte de vulnerabilidades.
 - [`docs/faq.md`](docs/faq.md) — preguntas frecuentes.
 

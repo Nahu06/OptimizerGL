@@ -14,11 +14,20 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         #version 330 core
         layout(location = 0) in vec2 aPos;
         layout(location = 1) in vec2 aUv;
+        layout(location = 2) in vec4 aColor;
+        layout(location = 3) in vec4 aMatColor;
+        layout(location = 4) in vec4 aColorTwo;
         uniform vec2 uScreen;
         out vec2 vUv;
+        out vec4 vColor;
+        out vec4 vMatColor;
+        out vec4 vColorTwo;
         void main()
         {
             vUv = aUv;
+            vColor = aColor;
+            vMatColor = aMatColor;
+            vColorTwo = aColorTwo;
             vec2 p = vec2(aPos.x / uScreen.x * 2.0 - 1.0, 1.0 - aPos.y / uScreen.y * 2.0);
             gl_Position = vec4(p, 0.0, 1.0);
         }
@@ -27,12 +36,12 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private const string FragmentSource = """
         #version 330 core
         in vec2 vUv;
+        in vec4 vColor;
+        in vec4 vMatColor;
+        in vec4 vColorTwo;
         out vec4 FragColor;
         uniform sampler2D uTex;
         uniform sampler2D uMaskTex;
-        uniform vec4 uColor;
-        uniform vec4 uMatColor;
-        uniform vec4 uColorTwo;
         uniform int uUiMode;
         void main()
         {
@@ -40,10 +49,10 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             {
                 vec4 f = texture(uTex, vUv);
                 vec4 colPower = texture(uMaskTex, vUv);
-                f *= colPower.r * uMatColor + (1.0 - colPower.r);
-                f *= colPower.g * uColorTwo + (1.0 - colPower.g);
+                f *= colPower.r * vMatColor + (1.0 - colPower.r);
+                f *= colPower.g * vColorTwo + (1.0 - colPower.g);
                 float gray = dot(f.rgb, vec3(0.2126, 0.7152, 0.0722));
-                FragColor = vec4(gray, gray, gray, f.a * uColor.a);
+                FragColor = vec4(gray, gray, gray, f.a * vColor.a);
                 return;
             }
             if (uUiMode == 2)
@@ -53,12 +62,12 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 float maskGate = clamp(colPower.a * 255.0, 0.0, 1.0);
                 float redPower = colPower.r * maskGate;
                 float greenPower = colPower.g * maskGate;
-                f *= redPower * (uMatColor * uColor) + (1.0 - redPower);
-                f *= greenPower * uColorTwo + (1.0 - greenPower);
+                f *= redPower * (vMatColor * vColor) + (1.0 - redPower);
+                f *= greenPower * vColorTwo + (1.0 - greenPower);
                 FragColor = f;
                 return;
             }
-            FragColor = texture(uTex, vUv) * uColor;
+            FragColor = texture(uTex, vUv) * vColor;
         }
         """;
 
@@ -70,18 +79,17 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private readonly int blackTexture;
     private readonly int neutralTexture;
     private readonly int screenLocation;
-    private readonly int colorLocation;
     private readonly int textureLocation;
     private readonly int maskTextureLocation;
-    private readonly int matColorLocation;
-    private readonly int colorTwoLocation;
     private readonly int uiModeLocation;
     private const int UiQuadCapacity = 2048;
-    private const int UiQuadFloatCount = 24;
+    private const int UiVertexFloatCount = 16;
     private const int UiQuadVertexCount = 6;
+    private const int UiQuadFloatCount = UiQuadVertexCount * UiVertexFloatCount;
+    private const int UiQuadStageFloatCount = 24;
     private const int UiQuadByteCount = UiQuadFloatCount * sizeof(float);
     private const int UiBufferByteCount = UiQuadCapacity * UiQuadByteCount;
-    private readonly float[] quad = new float[UiQuadFloatCount];
+    private readonly float[] quad = new float[UiQuadStageFloatCount];
     private readonly UiGlStateCache uiStateCache;
     private static readonly bool UiStateCacheDisabled = string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_DISABLE_UI_STATE_CACHE"), "1", StringComparison.Ordinal);
@@ -100,6 +108,29 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private static readonly bool GenericTextureCompressionEnabled = string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_ENABLE_GENERIC_TEXTURE_COMPRESSION"), "1", StringComparison.Ordinal);
     private static bool genericTextureCompressionFormatLogged;
+    public static bool S3tcSupported { get; private set; }
+
+    private static bool DetectS3tcSupport()
+    {
+        try
+        {
+            GL.GetInteger(GetPName.NumExtensions, out int count);
+            for (int i = 0; i < count; i++)
+            {
+                string ext = GL.GetString(StringNameIndexed.Extensions, i);
+                if (ext is not null && ext.Contains("texture_compression_s3tc", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return false;
+    }
+
     private bool uiProgramBound;
     private bool uiVertexArrayBound;
     private bool uiArrayBufferBound;
@@ -139,6 +170,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private readonly int meshSunEnabledLocation;
     private readonly int meshBackgroundEnabledLocation;
     private readonly int meshMainTexStLocation;
+    private readonly int meshFlipTextureSTLocation;
     private readonly int meshAlphaCutoffLocation;
     private readonly int meshColorTwoLocation;
     private readonly int meshEffectParamsLocation;
@@ -174,6 +206,11 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private readonly int meshFallRangeLocation;
     private readonly Dictionary<long, MeshBuffers> meshCache = new();
     private readonly int[] meshBoundTextures = new int[16];
+    private readonly int[] meshSamplers = new int[16];
+    private readonly bool[] meshSamplerActive = new bool[16];
+    private readonly int[] meshSamplerTextures = new int[16];
+    private readonly byte[] meshSamplerWrap = new byte[16];
+    private MeshDrawItem activeMeshItem;
     private readonly HashSet<int> clearedMeshRenderTargets = new();
     private readonly int[] gpuTimerQueryIds = new int[8];
     private readonly bool[] gpuTimerQueryPending = new bool[8];
@@ -206,8 +243,11 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     {
         public int Framebuffer;
         public int Texture;
+        public int DepthRenderbuffer;
         public int Width;
         public int Height;
+        public int DepthBits;
+        public EngineTextureFormat Format;
         public bool IsFloat;
     }
 
@@ -281,6 +321,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         Engine.Log.Message($"[gl] Multisample rasterization {(MultisampleRasterizationDisabled ? "off (performance default)" : "on (4-sample framebuffer)")}");
         Engine.Log.Message($"[gl] Generic RGBA texture compression {(GenericTextureCompressionEnabled ? "requested" : "off")}");
         Engine.Log.Message($"[gl] Texture anisotropy {(anisotropyDisabled ? "off (env)" : maxAnisotropy >= 2f ? "on" : "off")} max={maxAnisotropy}");
+        S3tcSupported = DetectS3tcSupport();
+        Engine.Log.Message($"[gl] S3TC DXT1/DXT5 {(S3tcSupported ? "on" : "off")}");
         if (PlantWindSwayDisabled)
         {
             Engine.Log.Message("[gl] Plant wind sway off for terrain mode 35 (env)");
@@ -332,6 +374,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         meshSunEnabledLocation = GL.GetUniformLocation(meshProgram, "uSunEnabled");
         meshBackgroundEnabledLocation = GL.GetUniformLocation(meshProgram, "uBackgroundEnabled");
         meshMainTexStLocation = GL.GetUniformLocation(meshProgram, "uMainTexST");
+        meshFlipTextureSTLocation = GL.GetUniformLocation(meshProgram, "uFlipTextureST");
         meshAlphaCutoffLocation = GL.GetUniformLocation(meshProgram, "uAlphaCutoff");
         meshColorTwoLocation = GL.GetUniformLocation(meshProgram, "uColorTwo");
         meshEffectParamsLocation = GL.GetUniformLocation(meshProgram, "uEffectParams");
@@ -403,6 +446,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         Engine.Log.Message($"[gl] CutoutPlant no-fall shader specialization {(specializedCutoutPlantNoFallProgram is null ? "off" : "on")}");
         Engine.Log.Message($"[gl] CutoutPlant alpha0 no-depth {(MeshShaderSources.CutoutPlantAlpha0Enabled ? "on" : "off")}");
         Engine.Log.Message($"[gl] Plant draw batching {(PlantBatchEnabled ? "on" : "off")}");
+        Engine.Log.Message($"[gl] Mesh buffer upload mode {(MeshBufferUploadMode == 1 ? "orphan" : MeshBufferUploadMode == 2 ? "bufferdata" : "subdata")}");
         LogActiveAttributes("mesh", meshProgram);
         if (specializedMeshPrograms.TryGetValue(35, out SpecializedMeshProgram plantProgram))
         {
@@ -416,11 +460,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
         program = BuildProgram();
         screenLocation = GL.GetUniformLocation(program, "uScreen");
-        colorLocation = GL.GetUniformLocation(program, "uColor");
         textureLocation = GL.GetUniformLocation(program, "uTex");
         maskTextureLocation = GL.GetUniformLocation(program, "uMaskTex");
-        matColorLocation = GL.GetUniformLocation(program, "uMatColor");
-        colorTwoLocation = GL.GetUniformLocation(program, "uColorTwo");
         uiModeLocation = GL.GetUniformLocation(program, "uUiMode");
         GL.UseProgram(program);
         GL.Uniform1(textureLocation, 0);
@@ -434,27 +475,33 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         GL.BufferData(BufferTarget.ArrayBuffer,
             UiVertexRingActive ? UiBufferByteCount : UiQuadByteCount,
             IntPtr.Zero, BufferUsageHint.StreamDraw);
-        GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 0);
+        GL.VertexAttribPointer(0, 2, VertexAttribPointerType.Float, false, UiVertexFloatCount * sizeof(float), 0);
         GL.EnableVertexAttribArray(0);
-        GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, 4 * sizeof(float), 2 * sizeof(float));
+        GL.VertexAttribPointer(1, 2, VertexAttribPointerType.Float, false, UiVertexFloatCount * sizeof(float), 2 * sizeof(float));
         GL.EnableVertexAttribArray(1);
+        GL.VertexAttribPointer(2, 4, VertexAttribPointerType.Float, false, UiVertexFloatCount * sizeof(float), 4 * sizeof(float));
+        GL.EnableVertexAttribArray(2);
+        GL.VertexAttribPointer(3, 4, VertexAttribPointerType.Float, false, UiVertexFloatCount * sizeof(float), 8 * sizeof(float));
+        GL.EnableVertexAttribArray(3);
+        GL.VertexAttribPointer(4, 4, VertexAttribPointerType.Float, false, UiVertexFloatCount * sizeof(float), 12 * sizeof(float));
+        GL.EnableVertexAttribArray(4);
 
         whiteTexture = GL.GenTexture();
-        GL.BindTexture(TextureTarget.Texture2D, whiteTexture);
+        BindTextureExternal(whiteTexture);
         byte[] white = { 255, 255, 255, 255 };
         GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, 1, 1, 0, PixelFormat.Rgba, PixelType.UnsignedByte, white);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
 
         blackTexture = GL.GenTexture();
-        GL.BindTexture(TextureTarget.Texture2D, blackTexture);
+        BindTextureExternal(blackTexture);
         byte[] black = { 0, 0, 0, 0 };
         GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, 1, 1, 0, PixelFormat.Rgba, PixelType.UnsignedByte, black);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
 
         neutralTexture = GL.GenTexture();
-        GL.BindTexture(TextureTarget.Texture2D, neutralTexture);
+        BindTextureExternal(neutralTexture);
         byte[] neutral = { 128, 128, 128, 255 };
         GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, 1, 1, 0, PixelFormat.Rgba, PixelType.UnsignedByte, neutral);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
@@ -478,6 +525,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     public void Clear(uint rgba)
     {
+        FlushUiBatch();
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         uiQuadCursor = 0;
         uiBufferNeedsReset = true;
         uiFrameWidth = Width;
@@ -491,13 +540,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         GL.DepthMask(false);
     }
 
-    public void DrawUiQuad(int texture, int maskTexture, int uiMode, float[] corners, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
+    public void DrawUiQuad(int texture, int maskTexture, int uiMode, float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float u0, float v0, float u1, float v1, uint vColor, uint matColor, uint colorTwo)
     {
-        if (corners is null || corners.Length < 8)
-        {
-            return;
-        }
-
         long engineStart = PerformanceDiagnostics.BeginTimedOperation();
         Decode(vColor, out float r, out float g, out float b, out float a);
         Decode(matColor, out float mr, out float mg, out float mb, out float ma);
@@ -522,14 +566,14 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             glMask = blackTexture;
         }
 
-        quad[0] = corners[0]; quad[1] = corners[1]; quad[2] = u0; quad[3] = v0;
-        quad[4] = corners[2]; quad[5] = corners[3]; quad[6] = u1; quad[7] = v0;
-        quad[8] = corners[6]; quad[9] = corners[7]; quad[10] = u0; quad[11] = v1;
-        quad[12] = corners[2]; quad[13] = corners[3]; quad[14] = u1; quad[15] = v0;
-        quad[16] = corners[4]; quad[17] = corners[5]; quad[18] = u1; quad[19] = v1;
-        quad[20] = corners[6]; quad[21] = corners[7]; quad[22] = u0; quad[23] = v1;
+        quad[0] = x0; quad[1] = y0; quad[2] = u0; quad[3] = v0;
+        quad[4] = x1; quad[5] = y1; quad[6] = u1; quad[7] = v0;
+        quad[8] = x3; quad[9] = y3; quad[10] = u0; quad[11] = v1;
+        quad[12] = x1; quad[13] = y1; quad[14] = u1; quad[15] = v0;
+        quad[16] = x2; quad[17] = y2; quad[18] = u1; quad[19] = v1;
+        quad[20] = x3; quad[21] = y3; quad[22] = u0; quad[23] = v1;
 
-        DrawQuadCore(glTexture, glMask, uiMode, r, g, b, a, mr, mg, mb, ma, c2r, c2g, c2b, c2a);
+        DrawQuadCore(glTexture, glMask, uiMode, r, g, b, a, mr, mg, mb, ma, c2r, c2g, c2b, c2a, texture, maskTexture);
         PerformanceDiagnostics.RecordUiEngine(engineStart);
     }
 
@@ -553,12 +597,12 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 a *= 0.25f;
             }
 
-            DrawQuad(whiteTexture, x, y, width, height, u0, v0, u1, v1, r, g, b, a);
+            DrawQuad(whiteTexture, x, y, width, height, u0, v0, u1, v1, r, g, b, a, texture);
             PerformanceDiagnostics.RecordUiEngine(engineStart);
             return;
         }
 
-        DrawQuad(glTexture, x, y, width, height, u0, v0, u1, v1, r, g, b, a);
+        DrawQuad(glTexture, x, y, width, height, u0, v0, u1, v1, r, g, b, a, texture);
         PerformanceDiagnostics.RecordUiEngine(engineStart);
     }
 
@@ -569,6 +613,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             return;
         }
 
+        FlushUiBatch();
         long engineStart = PerformanceDiagnostics.BeginTimedOperation();
         int size = Math.Max(8, fontSize);
         int hAlign = alignment is 1 or 4 or 7 ? 1 : alignment is 2 or 5 or 8 ? 2 : 0;
@@ -578,6 +623,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             PerformanceDiagnostics.RecordUiEngine(engineStart);
             return;
         }
+
+        uiStateCache.InvalidateBindings();
 
         float tx = x;
         if (alignment is 1 or 4 or 7)
@@ -620,6 +667,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     public void SetClip(float x, float y, float width, float height)
     {
+        FlushUiBatch();
         GL.Enable(EnableCap.ScissorTest);
         int sx = (int)MathF.Floor(x);
         int syTop = (int)MathF.Floor(y);
@@ -630,6 +678,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     public void ResetClip()
     {
+        FlushUiBatch();
         GL.Disable(EnableCap.ScissorTest);
     }
 
@@ -684,6 +733,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     public void EndGpuFrameTiming()
     {
+        FlushUiBatch();
         terrainModeGpuTimer?.EndFrame();
         if (activeGpuTimerQueryIndex < 0)
         {
@@ -719,6 +769,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     public void Present()
     {
+        FlushUiBatch();
         long swapStart = PerformanceDiagnostics.BeginTimedOperation();
         window.SwapBuffers();
         PerformanceDiagnostics.RecordSwap(swapStart);
@@ -743,18 +794,18 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     internal void ApplyPendingViewport()
     {
+        FlushUiBatch();
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         int width = Width;
         int height = Height;
-        if (width != lastViewportWidth || height != lastViewportHeight)
-        {
-            GL.Viewport(0, 0, width, height);
-            lastViewportWidth = width;
-            lastViewportHeight = height;
-        }
+        GL.Viewport(0, 0, width, height);
+        lastViewportWidth = width;
+        lastViewportHeight = height;
     }
 
     internal void SwapBuffersOnRenderThread()
     {
+        FlushUiBatch();
         long swapStart = PerformanceDiagnostics.BeginTimedOperation();
         window.SwapBuffers();
         PerformanceDiagnostics.RecordSwap(swapStart);
@@ -780,7 +831,18 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
 
         disposed = true;
+        FlushUiBatch();
         DisposeAtlasBlit();
+        ResetMeshSamplers();
+        for (int unit = 0; unit < meshSamplers.Length; unit++)
+        {
+            if (meshSamplers[unit] != 0)
+            {
+                GL.DeleteSampler(meshSamplers[unit]);
+                meshSamplers[unit] = 0;
+            }
+        }
+
         EndGpuFrameTiming();
         terrainModeGpuTimer?.Dispose();
         foreach (int query in gpuTimerQueryIds)
@@ -837,6 +899,12 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
     }
 
+    private void BindTextureExternal(int texture)
+    {
+        GL.BindTexture(TextureTarget.Texture2D, texture);
+        uiStateCache?.InvalidateBindings();
+    }
+
     private int EnsureTexture(int id)
     {
         return EnsureTexture(id, out _);
@@ -844,6 +912,9 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     private int EnsureUiTexture(int id)
     {
+        // Si el lote actual ya referencia una textura que cambio, vaciarlo
+        // antes de que EnsureTexture altere bindings o actualice el GL id.
+        FlushUiBatchIfBatchTextureDirty();
         int texture = EnsureTexture(id, out bool textureBound);
         if (textureBound)
         {
@@ -863,9 +934,18 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
 
         var info = Engine.GetTexture(id);
-        if (info is null || (info.Rgba is null && info.CompressedData is null && info.AliasId < 0) || info.Width <= 0 || info.Height <= 0)
+        if (info is null || info.Width <= 0 || info.Height <= 0)
         {
             return -1;
+        }
+
+        if (info.Rgba is null && info.CompressedData is null && info.RgFloat is null && info.AliasId < 0)
+        {
+            Engine.TryReloadTextureData(info);
+            if (info.Rgba is null && info.CompressedData is null && info.RgFloat is null)
+            {
+                return -1;
+            }
         }
 
         if (info.AliasId >= 0)
@@ -879,7 +959,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
             if (info.SamplingDirty)
             {
-                GL.BindTexture(TextureTarget.Texture2D, aliasSource.GlId);
+                BindTextureExternal(aliasSource.GlId);
                 textureBound = true;
                 ApplyTextureSampling(info);
                 info.SamplingDirty = false;
@@ -891,7 +971,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         if (renderTargetBuffers.TryGetValue(id, out var renderTarget) && renderTarget.Texture == info.GlId &&
             renderTarget.Width == info.Width && renderTarget.Height == info.Height)
         {
-            info.Dirty = false;
+            textureBound = UploadRenderTargetIfDirty(info, renderTarget);
             info.SamplingDirty = false;
             return renderTarget.Texture;
         }
@@ -900,7 +980,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         {
             if (info.Dirty || info.SamplingDirty)
             {
-                GL.BindTexture(TextureTarget.Texture2D, info.GlId);
+                BindTextureExternal(info.GlId);
                 textureBound = true;
                 if (info.Dirty)
                 {
@@ -915,7 +995,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
 
         int texture = GL.GenTexture();
-        GL.BindTexture(TextureTarget.Texture2D, texture);
+        BindTextureExternal(texture);
         textureBound = true;
         UploadTextureData(info);
         ApplyTextureSampling(info);
@@ -943,14 +1023,64 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 GL.DeleteTexture(glId);
                 PerformanceDiagnostics.RecordTextureGpuEviction(estimatedBytes);
             }
+
+            if (info is not null && !string.IsNullOrEmpty(info.ReloadPath))
+            {
+                Engine.ReleaseTextureCpuData(id);
+            }
         }
     }
 
-    private static void UploadTextureData(Engine.TextureInfo info)
+    private static void UploadTextureData(Engine.TextureInfo info, bool renderTarget = false)
     {
         long uploadStart = PerformanceDiagnostics.BeginTimedOperation();
-        if (info.CompressedData is not null)
+        byte[] renderTargetRgba = null;
+        if (renderTarget && info.CompressedData is not null)
         {
+            if (info.CompressedFormat == TextureLibrary.CompressedFormatRgba8Unorm
+                && info.CompressedData.Length >= (long)info.Width * info.Height * 4)
+            {
+                renderTargetRgba = info.CompressedData;
+            }
+            else if (info.CompressedFormat == TextureLibrary.CompressedFormatBc7Unorm
+                && TextureCompression.TryDecodeBc7(info.CompressedData, info.Width, info.Height,
+                    Math.Max(1, info.MipLevels), out byte[] decoded)
+                && decoded is not null
+                && decoded.Length >= (long)info.Width * info.Height * 4)
+            {
+                renderTargetRgba = decoded;
+            }
+        }
+
+        if (info.CompressedData is not null && renderTargetRgba is null)
+        {
+            if (info.CompressedFormat == TextureLibrary.CompressedFormatRgba8Unorm)
+            {
+                var rgbaHandle = System.Runtime.InteropServices.GCHandle.Alloc(info.CompressedData, System.Runtime.InteropServices.GCHandleType.Pinned);
+                try
+                {
+                    long rgbaBase = rgbaHandle.AddrOfPinnedObject().ToInt64();
+                    int rgbaOffset = 0;
+                    int rgbaWidth = info.Width;
+                    int rgbaHeight = info.Height;
+                    for (int level = 0; level < info.MipLevels; level++)
+                    {
+                        GL.TexImage2D(TextureTarget.Texture2D, level, PixelInternalFormat.Rgba8,
+                            rgbaWidth, rgbaHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, new IntPtr(rgbaBase + rgbaOffset));
+                        rgbaOffset += rgbaWidth * rgbaHeight * 4;
+                        rgbaWidth = Math.Max(1, rgbaWidth / 2);
+                        rgbaHeight = Math.Max(1, rgbaHeight / 2);
+                    }
+                }
+                finally
+                {
+                    rgbaHandle.Free();
+                }
+
+                PerformanceDiagnostics.RecordTextureUpload(info.CompressedData.Length, uploadStart);
+                return;
+            }
+
             int blockBytes = info.CompressedFormat == TextureLibrary.CompressedFormatBc4Unorm ? 8 : 16;
             var handle = System.Runtime.InteropServices.GCHandle.Alloc(info.CompressedData, System.Runtime.InteropServices.GCHandleType.Pinned);
             try
@@ -978,17 +1108,20 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             return;
         }
 
-        if (info.RgFloat is not null)
+        if (info.RgFloat is not null && renderTargetRgba is null)
         {
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rg32f, info.Width, info.Height, 0,
-                PixelFormat.Rg, PixelType.Float, info.RgFloat);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, GetInternalFormat(info.Format), info.Width, info.Height, 0,
+                GetExternalFormat(info.Format, true), PixelType.Float, info.RgFloat);
         }
         else
         {
-            PixelInternalFormat internalFormat = GenericTextureCompressionEnabled ? PixelInternalFormat.CompressedRgba : PixelInternalFormat.Rgba8;
+            byte[] rgba = renderTargetRgba ?? info.Rgba;
+            PixelInternalFormat internalFormat = !renderTarget && GenericTextureCompressionEnabled
+                ? PixelInternalFormat.CompressedRgba
+                : GetInternalFormat(info.Format);
             GL.TexImage2D(TextureTarget.Texture2D, 0, internalFormat, info.Width, info.Height, 0,
-                PixelFormat.Rgba, PixelType.UnsignedByte, info.Rgba);
-            if (GenericTextureCompressionEnabled && !genericTextureCompressionFormatLogged)
+                GetExternalFormat(info.Format, false), PixelType.UnsignedByte, rgba);
+            if (!renderTarget && GenericTextureCompressionEnabled && !genericTextureCompressionFormatLogged)
             {
                 GL.GetTexLevelParameter(TextureTarget.Texture2D, 0, GetTextureParameter.TextureInternalFormat, out int actualInternalFormat);
                 GL.GetTexLevelParameter(TextureTarget.Texture2D, 0, GetTextureParameter.TextureCompressed, out int compressed);
@@ -997,8 +1130,78 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 genericTextureCompressionFormatLogged = true;
             }
         }
-        long bytesPerPixel = info.RgFloat is not null ? sizeof(float) * 2 : 4;
+        long bytesPerPixel = info.RgFloat is not null ? GetChannelCount(info.Format) * sizeof(float) : 4;
         PerformanceDiagnostics.RecordTextureUpload((long)info.Width * info.Height * bytesPerPixel, uploadStart);
+    }
+
+    public bool BlitFramebuffer(int sourceId, int targetId)
+    {
+        FlushUiBatch();
+        var source = EnsureRenderTarget(sourceId, false);
+        var target = EnsureRenderTarget(targetId, false);
+        if (source is null || target is null || source.Width != target.Width || source.Height != target.Height)
+        {
+            return false;
+        }
+
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, source.Framebuffer);
+        GL.ReadBuffer(ReadBufferMode.ColorAttachment0);
+        GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, target.Framebuffer);
+        GL.DrawBuffer(DrawBufferMode.ColorAttachment0);
+        GL.BlitFramebuffer(0, 0, source.Width, source.Height, 0, 0, target.Width, target.Height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+        GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+        GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+        var info = Engine.GetTexture(targetId);
+        if (info is not null)
+        {
+            info.SamplingDirty = true;
+        }
+
+        return true;
+    }
+
+    public byte[] ReadTexturePixels(int textureId)
+    {
+        FlushUiBatch();
+        var info = Engine.GetTexture(textureId);
+        if (info is null)
+        {
+            return null;
+        }
+
+        if (info.AliasId >= 0 || renderTargetBuffers.ContainsKey(textureId))
+        {
+            int sourceId = info.AliasId >= 0 ? info.AliasId : textureId;
+            var target = EnsureRenderTarget(sourceId, false);
+            if (target is null)
+            {
+                return null;
+            }
+
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, target.Framebuffer);
+            GL.ReadBuffer(ReadBufferMode.ColorAttachment0);
+            GL.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            byte[] pixels = ReadRenderTargetPixels(target);
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+            return pixels;
+        }
+
+        if (info.RgFloat is not null && info.Rgba is null)
+        {
+            int channels = GetChannelCount(info.Format);
+            int pixelCount = checked(info.Width * info.Height);
+            if (info.RgFloat.Length >= pixelCount * channels)
+            {
+                return ConvertFloatPixelsToRgba(info.RgFloat, channels, pixelCount);
+            }
+        }
+
+        return info.Rgba;
+    }
+
+    public Task<byte[]> ReadTexturePixelsAsync(int textureId)
+    {
+        return Task.FromResult(ReadTexturePixels(textureId));
     }
 
     private RenderTargetBuffers EnsureRenderTarget(int id, bool isFloat)
@@ -1014,72 +1217,134 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             return null;
         }
 
-        if (renderTargetBuffers.TryGetValue(id, out var existing) && existing.Width == info.Width &&
-            existing.Height == info.Height && existing.IsFloat == isFloat && existing.Texture == info.GlId)
+        EngineTextureFormat format = info.Format;
+        if (isFloat && format == EngineTextureFormat.Rgba8)
         {
-            info.Dirty = false;
+            // Compatibilidad con los draw items que solo conocen el flag float.
+            format = EngineTextureFormat.RFloat;
+        }
+
+        if (format == EngineTextureFormat.Unknown)
+        {
+            if (renderTargetErrorsLogged.Add(id))
+            {
+                Engine.Log.Error($"Render target {id} uses an unsupported texture format");
+            }
+
+            return null;
+        }
+
+        int depthBits = Math.Max(0, info.DepthBits);
+        bool actualFloat = IsFloatFormat(format) && info.CompressedData is null;
+        info.Format = format;
+        info.DepthBits = depthBits;
+        renderTargetBuffers.TryGetValue(id, out var existing);
+        if (existing is not null && existing.Width == info.Width && existing.Height == info.Height
+            && existing.Format == format && existing.DepthBits == depthBits
+            && existing.IsFloat == actualFloat && existing.Texture == info.GlId)
+        {
+            UploadRenderTargetIfDirty(info, existing);
             info.SamplingDirty = false;
             return existing;
         }
 
-        if (existing is not null)
+        int oldDepth = existing?.DepthRenderbuffer ?? 0;
+        int texture = info.GlId >= 0 ? info.GlId : existing?.Texture ?? 0;
+        bool createdTexture = false;
+        if (texture == 0)
         {
-            GL.DeleteFramebuffer(existing.Framebuffer);
-            GL.DeleteTexture(existing.Texture);
-            if (info.GlId >= 0 && info.GlId != existing.Texture)
-            {
-                GL.DeleteTexture(info.GlId);
-            }
-            renderTargetBuffers.Remove(id);
+            texture = GL.GenTexture();
+            createdTexture = true;
         }
-        else if (info.GlId >= 0)
+
+        int framebuffer = existing?.Framebuffer ?? 0;
+        bool createdFramebuffer = false;
+        if (framebuffer == 0)
         {
-            GL.DeleteTexture(info.GlId);
+            framebuffer = GL.GenFramebuffer();
+            createdFramebuffer = true;
         }
 
         GL.ActiveTexture(TextureUnit.Texture0);
-        int texture = GL.GenTexture();
-        GL.BindTexture(TextureTarget.Texture2D, texture);
-        long uploadStart = PerformanceDiagnostics.BeginTimedOperation();
-        if (isFloat)
-        {
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.R32f, info.Width, info.Height, 0,
-                PixelFormat.Red, PixelType.Float, IntPtr.Zero);
-        }
-        else if (info.Rgba is not null && info.Rgba.Length >= info.Width * info.Height * 4)
-        {
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, info.Width, info.Height, 0,
-                PixelFormat.Rgba, PixelType.UnsignedByte, info.Rgba);
-        }
-        else
-        {
-            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, info.Width, info.Height, 0,
-                PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
-        }
-        PerformanceDiagnostics.RecordTextureUpload((long)info.Width * info.Height * 4, uploadStart);
+        BindTextureExternal(texture);
+        UploadTextureData(info, true);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
         GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
 
-        int framebuffer = GL.GenFramebuffer();
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, framebuffer);
         GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
             TextureTarget.Texture2D, texture, 0);
         GL.DrawBuffer(DrawBufferMode.ColorAttachment0);
+
+        int depthRenderbuffer = oldDepth;
+        bool createdDepth = false;
+        bool reuseDepth = existing is not null && oldDepth != 0 && existing.DepthBits == depthBits && depthBits > 0;
+        if (depthBits > 0 && !reuseDepth)
+        {
+            depthRenderbuffer = GL.GenRenderbuffer();
+            createdDepth = true;
+            GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, depthRenderbuffer);
+            GL.RenderbufferStorage(RenderbufferTarget.Renderbuffer, GetDepthStorage(depthBits), info.Width, info.Height);
+        }
+
+        if (depthBits > 0)
+        {
+            GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
+                RenderbufferTarget.Renderbuffer, depthRenderbuffer);
+        }
+        else
+        {
+            GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
+                RenderbufferTarget.Renderbuffer, 0);
+            depthRenderbuffer = 0;
+        }
+
         FramebufferErrorCode status = GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
         GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+        GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, 0);
         if (status != FramebufferErrorCode.FramebufferComplete)
         {
+            if (existing is not null)
+            {
+                // Restaurar el attachment previo si la nueva configuracion no es valida.
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, existing.Framebuffer);
+                GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+                    TextureTarget.Texture2D, existing.Texture, 0);
+                GL.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
+                    RenderbufferTarget.Renderbuffer, existing.DepthRenderbuffer);
+                GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+                info.GlId = existing.Texture;
+            }
+
+            if (createdDepth && depthRenderbuffer != 0)
+            {
+                GL.DeleteRenderbuffer(depthRenderbuffer);
+            }
+
+            if (createdFramebuffer)
+            {
+                GL.DeleteFramebuffer(framebuffer);
+            }
+
+            if (createdTexture)
+            {
+                GL.DeleteTexture(texture);
+                info.GlId = -1;
+            }
+
             if (renderTargetErrorsLogged.Add(id))
             {
                 Engine.Log.Error($"WaterDepth render target {info.Width}x{info.Height} is incomplete: {status}");
             }
 
-            GL.DeleteFramebuffer(framebuffer);
-            GL.DeleteTexture(texture);
-            info.GlId = -1;
             return null;
+        }
+
+        if (oldDepth != 0 && oldDepth != depthRenderbuffer)
+        {
+            GL.DeleteRenderbuffer(oldDepth);
         }
 
         PerformanceDiagnostics.RecordRenderTargetCreate((long)info.Width * info.Height * 4);
@@ -1090,9 +1355,12 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         {
             Framebuffer = framebuffer,
             Texture = texture,
+            DepthRenderbuffer = depthRenderbuffer,
             Width = info.Width,
             Height = info.Height,
-            IsFloat = isFloat
+            DepthBits = depthBits,
+            Format = format,
+            IsFloat = actualFloat
         };
         renderTargetBuffers[id] = target;
         return target;
@@ -1123,7 +1391,9 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             GL.Disable(EnableCap.ScissorTest);
             GL.ColorMask(true, true, true, true);
             GL.ClearColor(0f, 0f, 0f, 0f);
-            GL.Clear(ClearBufferMask.ColorBufferBit);
+            GL.DepthMask(true);
+            GL.Clear(ClearBufferMask.ColorBufferBit |
+                (target.DepthRenderbuffer != 0 ? ClearBufferMask.DepthBufferBit : 0));
             if (scissorWasEnabled)
             {
                 GL.Enable(EnableCap.ScissorTest);
@@ -1167,6 +1437,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     internal void SubmitMeshItems(List<MeshDrawItem> items)
     {
+        FlushUiBatch();
         PlantQuadProfiler.Tick();
         long flushStart = PerformanceDiagnostics.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         long drawCalls = 0;
@@ -1203,6 +1474,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             return;
         }
 
+        GL.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
+        GL.Viewport(0, 0, Engine.ScreenWidth, Engine.ScreenHeight);
         try
         {
             ProcessTextureEvictions();
@@ -1230,7 +1503,8 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             bool? depthTestState = null;
             bool? depthWriteState = null;
             bool? polygonOffsetState = null;
-            bool? cullState = null;
+            int cullModeState = -1;
+            int frontFaceState = -1;
             int lastBoundVao = -1;
             clearedMeshRenderTargets.Clear();
             int terrainModeLastDrawIndex = -1;
@@ -1253,6 +1527,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             for (int itemIndex = 0; itemIndex < items.Count; itemIndex++)
             {
                 var item = items[itemIndex];
+                activeMeshItem = item;
                 if (item.Indices is null || item.Indices.Length == 0 || item.Vertices is null || item.Vertices.Length == 0)
                 {
                     continue;
@@ -1275,7 +1550,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                 }
 
                 terrainModeGpuTimer?.MarkDraw(item.TerrainMode);
-                UpdateWorldCullState(item, ref cullState);
                 SpecializedMeshProgram specializedProgram = null;
                 if (item.TerrainMode == 35 && item.FallBehaviorEnabled == 0f && specializedCutoutPlantNoFallProgram is not null)
                 {
@@ -1303,8 +1577,17 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
                     meshUniformCache = activeProgramState.Uniforms;
                 }
 
+                int flipTextureSTLocation = specializedTerrain
+                    ? specializedProgram.FlipTextureSTLocation
+                    : specializedWorld ? worldProgram.FlipTextureSTLocation : meshFlipTextureSTLocation;
+                if (flipTextureSTLocation >= 0)
+                {
+                    meshUniformCache.Set1(MeshUniformSlot.FlipTextureST, flipTextureSTLocation, item.FlipTextureST ? 1f : 0f);
+                }
+
                 long stateStart = PerformanceDiagnostics.BeginTimedOperation();
                 int effectiveCameraPass = EffectiveCameraPass(item);
+                UpdateWorldCullState(item, effectiveCameraPass, ref cullModeState, ref frontFaceState);
                 if (effectiveCameraPass != lastCameraPass)
                 {
                     if (lastCameraPass >= 0)
@@ -1755,6 +2038,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
         finally
         {
+            activeMeshItem = null;
             EngineMeshQueue.Return(items);
         }
     }
@@ -1765,6 +2049,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         bool found = meshCache.TryGetValue(cacheKey, out var buffers);
         bool terrainCullCandidate = IsTerrainCullCandidate(item);
         bool plantQuadCandidate = !terrainCullCandidate && IsPlantQuadCandidate(item);
+        bool verifyContent = ShouldVerifyMeshContent(item);
         if (found && buffers.Version == item.MeshVersion && buffers.VertexLength == item.Vertices.Length)
         {
             bool indicesValid;
@@ -1782,14 +2067,18 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             }
             if (indicesValid)
             {
-                PerformanceDiagnostics.RecordMeshCache(true, false);
-                if (lastBoundVao != buffers.Vao)
+                int cachedVertexCount = item.Vertices.Length / 3;
+                if (!verifyContent || ComputeMeshContentHash(item, cachedVertexCount) == buffers.ContentHash)
                 {
-                    GL.BindVertexArray(buffers.Vao);
-                    lastBoundVao = buffers.Vao;
-                }
+                    PerformanceDiagnostics.RecordMeshCache(true, false);
+                    if (lastBoundVao != buffers.Vao)
+                    {
+                        GL.BindVertexArray(buffers.Vao);
+                        lastBoundVao = buffers.Vao;
+                    }
 
-                return buffers;
+                    return buffers;
+                }
             }
         }
 
@@ -1821,48 +2110,46 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         {
             PlantQuadProfiler.RecordMeshUpload(item);
         }
-        UploadIndexBuffer(buffers.Ibo, uploadIndices, ref buffers.IboBytes);
+        int vertexCount = item.Vertices.Length / 3;
+        UploadIndexBuffer(buffers.Ibo, uploadIndices, uploadIndices.Length, ref buffers.IboBytes);
 
-        UploadFloatBuffer(buffers.Vbo, item.Vertices, ref buffers.VboBytes);
+        UploadFloatBuffer(buffers.Vbo, item.Vertices, item.Vertices.Length, ref buffers.VboBytes);
         GL.VertexAttribPointer(0, 3, VertexAttribPointerType.Float, false, 0, 0);
         GL.EnableVertexAttribArray(0);
 
-        float[] uvs = item.Uvs is not null && item.Uvs.Length > 0 ? item.Uvs : new float[item.Vertices.Length / 3 * 3];
-        UploadFloatBuffer(buffers.Uvbo, uvs, ref buffers.UvboBytes);
+        bool hasUvs = item.Uvs is not null && item.Uvs.Length > 0;
+        int uvCount = hasUvs ? item.Uvs.Length : vertexCount * 3;
+        float[] uvs = hasUvs ? item.Uvs : EnsureScratch(ref meshScratchUvs, uvCount, 0f);
+        UploadFloatBuffer(buffers.Uvbo, uvs, uvCount, ref buffers.UvboBytes);
         GL.VertexAttribPointer(1, 3, VertexAttribPointerType.Float, false, 0, 0);
         GL.EnableVertexAttribArray(1);
 
-        float[] uvs2 = item.Uvs2 is not null && item.Uvs2.Length > 0 ? item.Uvs2 : new float[item.Vertices.Length / 3 * 2];
-        UploadFloatBuffer(buffers.Uv2bo, uvs2, ref buffers.Uv2boBytes);
+        bool hasUvs2 = item.Uvs2 is not null && item.Uvs2.Length > 0;
+        int uv2Count = hasUvs2 ? item.Uvs2.Length : vertexCount * 2;
+        float[] uvs2 = hasUvs2 ? item.Uvs2 : EnsureScratch(ref meshScratchUvs2, uv2Count, 0f);
+        UploadFloatBuffer(buffers.Uv2bo, uvs2, uv2Count, ref buffers.Uv2boBytes);
         GL.VertexAttribPointer(4, 2, VertexAttribPointerType.Float, false, 0, 0);
         GL.EnableVertexAttribArray(4);
 
-        float[] colors = item.Colors is not null && item.Colors.Length > 0 ? item.Colors : new float[item.Vertices.Length / 3 * 4];
-        if (item.Colors is null || item.Colors.Length == 0)
-        {
-            for (int i = 0; i < colors.Length; i += 4)
-            {
-                colors[i] = 1f;
-                colors[i + 1] = 1f;
-                colors[i + 2] = 1f;
-                colors[i + 3] = 1f;
-            }
-        }
-
-        UploadFloatBuffer(buffers.Colbo, colors, ref buffers.ColboBytes);
+        bool hasColors = item.Colors is not null && item.Colors.Length > 0;
+        int colorCount = hasColors ? item.Colors.Length : vertexCount * 4;
+        float[] colors = hasColors ? item.Colors : EnsureScratch(ref meshScratchColors, colorCount, 1f);
+        UploadFloatBuffer(buffers.Colbo, colors, colorCount, ref buffers.ColboBytes);
         GL.VertexAttribPointer(2, 4, VertexAttribPointerType.Float, false, 0, 0);
         GL.EnableVertexAttribArray(2);
 
-        float[] normals = item.Normals is not null && item.Normals.Length > 0 ? item.Normals : new float[item.Vertices.Length / 3 * 3];
-        UploadFloatBuffer(buffers.Nbo, normals, ref buffers.NboBytes);
+        bool hasNormals = item.Normals is not null && item.Normals.Length > 0;
+        int normalCount = hasNormals ? item.Normals.Length : vertexCount * 3;
+        float[] normals = hasNormals ? item.Normals : EnsureScratch(ref meshScratchNormals, normalCount, 0f);
+        UploadFloatBuffer(buffers.Nbo, normals, normalCount, ref buffers.NboBytes);
         GL.VertexAttribPointer(3, 3, VertexAttribPointerType.Float, false, 0, 0);
         GL.EnableVertexAttribArray(3);
         long uploadBytes = (long)uploadIndices.Length * sizeof(int)
             + (long)item.Vertices.Length * sizeof(float)
-            + (long)uvs.Length * sizeof(float)
-            + (long)uvs2.Length * sizeof(float)
-            + (long)colors.Length * sizeof(float)
-            + (long)normals.Length * sizeof(float);
+            + (long)uvCount * sizeof(float)
+            + (long)uv2Count * sizeof(float)
+            + (long)colorCount * sizeof(float)
+            + (long)normalCount * sizeof(float);
         PerformanceDiagnostics.RecordMeshBufferUpload(6, uploadBytes, uploadStart);
 
         buffers.Count = uploadIndices.Length;
@@ -1870,6 +2157,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         buffers.OccupancyVersion = TerrainOccupancy.Version;
         buffers.VertexLength = item.Vertices.Length;
         buffers.Version = item.MeshVersion;
+        buffers.ContentHash = verifyContent ? ComputeMeshContentHash(item, vertexCount) : long.MinValue;
         return buffers;
     }
 

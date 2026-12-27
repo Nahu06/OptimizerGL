@@ -3,6 +3,9 @@ namespace UnityEngine
     public sealed class Shader : Object
     {
         private static readonly Dictionary<string, Shader> cache = new(StringComparer.Ordinal);
+        private static readonly HashSet<string> GlobalKeywords = new(StringComparer.Ordinal);
+        private static string GlobalKeywordKeyCache = "";
+        private static bool GlobalKeywordsDirty = true;
 
         private static readonly string[] KnownPropertyNames =
         {
@@ -97,9 +100,120 @@ namespace UnityEngine
             return key;
         }
 
-        internal bool SupportsMask => MaskShaders.Contains(ShortName(name));
-        internal bool DepthTestEnabled => !DepthTestDisabledShaders.Contains(ShortName(name));
-        internal bool DepthWriteEnabled => !DepthWriteDisabledShaders.Contains(ShortName(name));
+        internal bool SupportsMask
+        {
+            get
+            {
+                string key = ShortName(name);
+                if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+                {
+                    return def.SupportsMask;
+                }
+
+                return MaskShaders.Contains(key);
+            }
+        }
+
+        internal bool DepthTestEnabled
+        {
+            get
+            {
+                string key = ShortName(name);
+                if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+                {
+                    return def.DepthTest;
+                }
+
+                return !DepthTestDisabledShaders.Contains(key);
+            }
+        }
+
+        internal bool DepthWriteEnabled
+        {
+            get
+            {
+                string key = ShortName(name);
+                if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+                {
+                    return def.DepthWrite;
+                }
+
+                return !DepthWriteDisabledShaders.Contains(key);
+            }
+        }
+
+        internal bool TransparentEnabled
+        {
+            get
+            {
+                string key = ShortName(name);
+                return ShaderDefRegistry.TryGet(key, out ShaderDefInfo def) && def.Transparent;
+            }
+        }
+
+        internal string BlendModeName
+        {
+            get
+            {
+                string key = ShortName(name);
+                if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+                {
+                    return def.BlendMode ?? "Auto";
+                }
+
+                return "Auto";
+            }
+        }
+
+        internal string CullModeName
+        {
+            get
+            {
+                string key = ShortName(name);
+                if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+                {
+                    return def.CullMode ?? "Back";
+                }
+
+                return "Back";
+            }
+        }
+
+        internal bool StencilEnabled
+        {
+            get
+            {
+                string key = ShortName(name);
+                return ShaderDefRegistry.TryGet(key, out ShaderDefInfo def) && def.StencilEnabled;
+            }
+        }
+
+        internal bool FlipTextureST
+        {
+            get
+            {
+                string key = ShortName(name);
+                return !ShaderDefRegistry.TryGet(key, out ShaderDefInfo def) || def.FlipTextureST;
+            }
+        }
+
+        internal IReadOnlyDictionary<string, byte> TextureWrapOverrides
+        {
+            get
+            {
+                string key = ShortName(name);
+                return ShaderDefRegistry.TryGet(key, out ShaderDefInfo def) ? def.TextureWrapOverrides : null;
+            }
+        }
+
+        internal string[] ShaderKeywords
+        {
+            get
+            {
+                string key = ShortName(name);
+                return ShaderDefRegistry.TryGet(key, out ShaderDefInfo def) && def.Keywords is not null ? def.Keywords : Array.Empty<string>();
+            }
+        }
 
         internal bool HasShaderProperty(int nameID)
         {
@@ -124,6 +238,46 @@ namespace UnityEngine
             return PropertyToID(names[propertyIndex]);
         }
         public bool isSupported => true;
+
+        public static void EnableKeyword(string keyword)
+        {
+            if (!string.IsNullOrWhiteSpace(keyword) && GlobalKeywords.Add(keyword))
+            {
+                GlobalKeywordsDirty = true;
+            }
+        }
+
+        public static void DisableKeyword(string keyword)
+        {
+            if (!string.IsNullOrWhiteSpace(keyword) && GlobalKeywords.Remove(keyword))
+            {
+                GlobalKeywordsDirty = true;
+            }
+        }
+
+        public static string BuildGlobalKeywordKey()
+        {
+            if (!GlobalKeywordsDirty)
+            {
+                return GlobalKeywordKeyCache;
+            }
+
+            if (GlobalKeywords.Count == 0)
+            {
+                GlobalKeywordKeyCache = string.Empty;
+                GlobalKeywordsDirty = false;
+                return GlobalKeywordKeyCache;
+            }
+
+            string[] keywords = new string[GlobalKeywords.Count];
+            GlobalKeywords.CopyTo(keywords);
+            Array.Sort(keywords, StringComparer.Ordinal);
+            GlobalKeywordKeyCache = string.Join(";", keywords);
+            GlobalKeywordsDirty = false;
+            return GlobalKeywordKeyCache;
+        }
+
+        public static string GlobalKeywordKey => BuildGlobalKeywordKey();
 
         public static int PropertyToID(string name)
         {
@@ -222,6 +376,11 @@ namespace UnityEngine
                 return 2000;
             }
 
+            if (ShaderDefRegistry.TryGet(key, out ShaderDefInfo def))
+            {
+                return def.RenderQueue;
+            }
+
             return QueueByName.TryGetValue(key, out int queue) ? queue : 2000;
         }
 
@@ -260,6 +419,7 @@ namespace UnityEngine
 
         private static readonly Dictionary<int, float> globalFloats = new();
         private static readonly Dictionary<int, Vector4> globalVectors = new();
+        private static readonly Dictionary<int, Matrix4x4> globalMatrices = new();
 
         public static void SetGlobalFloat(int nameID, float value)
         {
@@ -291,7 +451,26 @@ namespace UnityEngine
             return globalVectors.ContainsKey(nameID);
         }
 
-        public static void SetGlobalMatrix(int nameID, Matrix4x4 value) { }
+        public static void SetGlobalMatrix(int nameID, Matrix4x4 value)
+        {
+            globalMatrices[nameID] = value;
+        }
+
+        public static void SetGlobalMatrix(string name, Matrix4x4 value)
+        {
+            SetGlobalMatrix(PropertyToID(name), value);
+        }
+
+        internal static bool HasGlobalMatrix(int nameID)
+        {
+            return globalMatrices.ContainsKey(nameID);
+        }
+
+        internal static Matrix4x4 GetGlobalMatrix(int nameID)
+        {
+            return globalMatrices.TryGetValue(nameID, out Matrix4x4 value) ? value : Matrix4x4.identity;
+        }
+
         public static void SetGlobalInt(int nameID, int value)
         {
             globalFloats[nameID] = value;

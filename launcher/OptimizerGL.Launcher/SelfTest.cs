@@ -21,7 +21,11 @@ public static class SelfTest
                 failures++;
             }
         }
-        Check("version verificada", VersionCatalog.Classify("1.7.5028 rev893").Status == VersionStatus.Verified);
+        Check("version principal catalogada", VersionCatalog.Classify("1.7.5041 rev1065").Status == VersionStatus.Verified);
+        Check("rev893 sin soporte", !CompatibilityCatalog.IsSupportedVersion("1.7.5028 rev893"));
+        Check("extractor progress parse", ExtractorRunner.TryParseProgress("[extract-progress] {\"phase\":\"archive\",\"current\":2,\"total\":5,\"message\":\"2/5\"}", out ExtractorProgress progress)
+            && progress.Phase == "archive" && progress.Current == 2 && progress.Total == 5 && progress.Message == "2/5");
+        Check("extractor progress ignores logs", !ExtractorRunner.TryParseProgress("[extract] registro ordinario", out _));
         Check("version nueva 1.7", VersionCatalog.Classify("1.7.5029 rev999").Status == VersionStatus.Untested);
         Check("version 1.6 incompatible", VersionCatalog.Classify("1.6.4871 rev586").Status == VersionStatus.Incompatible);
         Check("version 1.8 en desarrollo", VersionCatalog.Classify("1.8.0").Status == VersionStatus.InDevelopment);
@@ -122,9 +126,12 @@ public static class SelfTest
             Check("compat catalog fingerprint", CompatibilityCatalog.FindFingerprint(CompatibilityCatalog.SupportedGameVersion, CompatibilityCatalog.FullDlcFingerprint) is not null);
             string compatGame = Path.Combine(temp, "CompatGame");
             Directory.CreateDirectory(Path.Combine(compatGame, "Data", "Core"));
+            Directory.CreateDirectory(Path.Combine(compatGame, "RimWorldWin_Data"));
             File.WriteAllText(Path.Combine(compatGame, "Version.txt"), CompatibilityCatalog.SupportedGameVersion);
             File.WriteAllText(Path.Combine(compatGame, "Assembly-CSharp.dll"), "assembly");
             File.WriteAllText(Path.Combine(compatGame, "Assets.zip"), "corezip");
+            File.WriteAllText(Path.Combine(compatGame, "RimWorldWin_Data", "resources.assets"), "resources");
+            File.WriteAllText(Path.Combine(compatGame, "RimWorldWin_Data", "resources.assets.resS"), "resS");
             GameLayout syntheticLayout = null;
             string layoutCode = null;
             string layoutError = null;
@@ -169,12 +176,85 @@ public static class SelfTest
             File.WriteAllText(Path.Combine(compatGame, "Version.txt"), "1.6.4871 rev586");
             CompatibilityCheckResult unsupported = CompatibilityValidator.Validate(compatGame, compatAssets, compatOptions);
             Check("compat unsupported version", !unsupported.Ok && unsupported.Code == "compat.unsupported_version");
+            if (LauncherPaths.FindExtractorDll() is not null || LauncherPaths.FindExtractorAppHost() is not null)
+            {
+                var runnerLogs = new System.Collections.Concurrent.ConcurrentBag<string>();
+                var runnerProgress = new System.Collections.Concurrent.ConcurrentBag<ExtractorProgress>();
+                string missingGame = Path.Combine(temp, "missing-game");
+                string runnerAssets = Path.Combine(temp, "runner-assets");
+                ExtractorRunResult runnerResult = ExtractorRunner.RunAsync(
+                    missingGame,
+                    runnerAssets,
+                    line => runnerLogs.Add(line),
+                    update => runnerProgress.Add(update)).GetAwaiter().GetResult();
+                bool runnerErrorPropagation = runnerResult.ExitCode != 0
+                    && runnerResult.Errors.Count > 0
+                    && runnerLogs.Any(line => line.Contains("[extract][error]", StringComparison.Ordinal));
+                Check("extractor runner error propagation", runnerErrorPropagation);
+                if (!runnerErrorPropagation)
+                {
+                    Console.WriteLine($"[selftest][extractor-runner] rc={runnerResult.ExitCode} errors={runnerResult.Errors.Count} logs={runnerLogs.Count} progress={runnerProgress.Count}");
+                    foreach (string line in runnerLogs)
+                    {
+                        Console.WriteLine($"[selftest][extractor-runner-log] {line}");
+                    }
+                }
+                Check("extractor runner progress events", runnerProgress.Any(update => update.Phase == "prepare"));
+                Check("extractor runner does not create destination", !Directory.Exists(runnerAssets));
+            }
+            Check("opt bc7 default on", new LauncherConfig().Bc7AtlasEncode && new LauncherConfig().AtlasCompression);
+            var optConfig = new LauncherConfig { AtlasCompression = false, Bc7AtlasEncode = true, AsyncJobs = true, JobWorkers = 3, MeshBufferMode = "bogus" };
+            optConfig.NormalizeOptimizations();
+            Check("opt compression off clears bc7", !optConfig.AtlasCompression && !optConfig.Bc7AtlasEncode && optConfig.JobWorkers == 4 && optConfig.MeshBufferMode == "subdata");
+            Dictionary<string, string> optEnv = optConfig.OptimizationEnvironment();
+            Check("opt env mapping", optEnv.TryGetValue("RIMWORLD_OPENGL_ASYNC_JOBS", out string asyncEnv) && asyncEnv == "on"
+                && optEnv["RIMWORLD_OPENGL_JOB_WORKERS"] == "4"
+                && optEnv["RIMWORLD_OPENGL_RENDER_THREAD"] == "1"
+                && optEnv["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] == "on");
             if (LauncherPaths.FindEngineDll() is not null)
             {
                 LaunchCommand command = EngineLauncher.BuildCommand(LauncherPaths.Root, "/tmp/RimWorld", LauncherPaths.AssetsDir, LauncherPaths.DataDir);
                 int framesIndex = command.Arguments.IndexOf("--frames");
                 bool unlimitedFrames = framesIndex >= 0 && framesIndex + 1 < command.Arguments.Count && command.Arguments[framesIndex + 1] == "2147483647";
                 Check("launch command", command.Arguments.Contains("--portable") && command.Arguments.Contains("--game-dir") && command.Arguments.Contains("/tmp/RimWorld") && unlimitedFrames);
+                LaunchCommand optCommand = EngineLauncher.BuildCommand(LauncherPaths.Root, "/tmp/RimWorld", LauncherPaths.AssetsDir, LauncherPaths.DataDir, null, null, optConfig);
+                Check("launch command optimizations", optCommand.Arguments.Contains("-noCompressAtlases")
+                    && optCommand.Environment.TryGetValue("RIMWORLD_OPENGL_BC7_ATLAS_ENCODE", out string bc7Env) && bc7Env == "off");
+
+                var helpInfo = new System.Diagnostics.ProcessStartInfo(command.FileName)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    WorkingDirectory = command.WorkingDirectory
+                };
+                foreach (string argument in command.Arguments)
+                {
+                    helpInfo.ArgumentList.Add(argument);
+                }
+                helpInfo.ArgumentList.Add("--help");
+                using var helpProcess = System.Diagnostics.Process.Start(helpInfo)
+                    ?? throw new InvalidOperationException("No se pudo iniciar el motor para la prueba de runtime");
+                var helpOutputTask = helpProcess.StandardOutput.ReadToEndAsync();
+                var helpErrorTask = helpProcess.StandardError.ReadToEndAsync();
+                bool helpExited = helpProcess.WaitForExit(10000);
+                if (!helpExited)
+                {
+                    helpProcess.Kill(true);
+                    helpProcess.WaitForExit();
+                }
+                string helpOutput = helpOutputTask.GetAwaiter().GetResult();
+                string helpError = helpErrorTask.GetAwaiter().GetResult();
+                bool engineHelpOk = helpExited && helpProcess.ExitCode == 0
+                    && helpOutput.Contains("uso: OptimizerGL", StringComparison.Ordinal);
+                Check("engine launch runtime", engineHelpOk);
+                if (!engineHelpOk)
+                {
+                    Console.WriteLine($"[selftest][engine-runtime] rc={(helpExited ? helpProcess.ExitCode : -1)} file={command.FileName}");
+                    Console.WriteLine(helpOutput);
+                    Console.WriteLine(helpError);
+                }
             }
         }
         catch (Exception exception)

@@ -6,7 +6,7 @@
 
 | gameVersion | gameFingerprint | Configuración | Estado |
 |---|---|---|---|
-| `1.7.5028 rev893` | `sha256:eee822eef35bb474e1089a7bed2a66c70985b9516f69b73129a0b3792cc29350` | RimWorld 1.7.5028 rev893 + los 5 DLC oficiales (Royalty, Ideology, Biotech, Anomaly, Odyssey) | **Verificada / soportada** |
+| `1.7.5041 rev1065` | `sha256:57af756efd13916a0c9fb9a90e7af39e3613f43717ea5af73ba20e65880588ba` | RimWorld 1.7.5041 rev1065 + los 5 DLC oficiales (Royalty, Ideology, Biotech, Anomaly, Odyssey) | **Catalogada / soportada; validación visual pendiente** |
 | Otra `1.7.x` | — | — | Nueva / sin probar (amarillo; no arranca) |
 | `1.6.x` u otras líneas | — | — | No compatible (rojo) |
 | `1.8+` o `dev`/`beta`/`preview`/`rc` | — | — | En desarrollo (gris) |
@@ -20,7 +20,8 @@ SHA-256(
   "assembly=<sha256 de Assembly-CSharp.dll>\n"
   "coreZip=<sha256 de Assets.zip>\n"
   "dlc:<DLC>=<sha256 de Data/<DLC>/Assets.zip>\n"   (DLC presentes, en orden oficial)
-  "resources=<sha256 de RimWorld*_Data/resources.assets>\n" (si existe)
+  "resources=<sha256 de RimWorld*_Data/resources.assets>\n"
+  "resourcesResS=<sha256 de RimWorld*_Data/resources.assets.resS>\n"
 )
 ```
 
@@ -35,7 +36,7 @@ SHA-256(
 `GameCopyValidator` usa `CompatibilityValidator.Validate(gameDir, assetsDir)` antes de habilitar **Jugar**. Comprueba:
 
 1. `Version.txt`, `Assembly-CSharp.dll`, `Assets.zip` y `Data/Core`.
-2. `assets/manifest.json`: `schema`, `extractorVersion`, `gameVersion`, `gameFingerprint`, `dlc`/`missingDlc` y conteos/tamaños por carpeta (`textures`, `ddsOriginals`, `sounds`, `soundsDlc`, `texts`, `fonts`).
+2. `assets/manifest.json`: `schema`, `extractorVersion`, `gameVersion`, `gameFingerprint`, `dlc`/`missingDlc`, conteos/tamaños y hashes SHA-256 por archivo por carpeta (`textures`, `ddsOriginals`, `sounds`, `soundsDlc`, `texts`, `fonts`) y `collisions`.
 3. Huella actual de la copia de RimWorld contra la huella del manifiesto y contra el catálogo verificado.
 
 Si falla, **Jugar** queda deshabilitado, se muestra el mensaje/código y **Extraer / actualizar assets** sigue disponible cuando la copia existe. Los errores de assets no esperados se muestran en Inicio y **Versiones**.
@@ -55,21 +56,22 @@ Si falla, **Jugar** queda deshabilitado, se muestra el mensaje/código y **Extra
 |---|---|
 | `compat.game_missing` / `compat.game_invalid_path` | Carpeta de RimWorld inexistente o ruta inválida. |
 | `compat.version_missing` / `compat.version_unreadable` | Falta o no se puede leer `Version.txt`. |
-| `compat.unsupported_version` | Versión distinta de `1.7.5028 rev893`. |
+| `compat.unsupported_version` | Versión distinta de `1.7.5041 rev1065`. |
 | `compat.assembly_missing` | No se encontró `Assembly-CSharp.dll`. |
 | `compat.core_zip_missing` / `compat.core_data_missing` | Faltan `Assets.zip` o `Data/Core`. |
+| `compat.resources_missing` | Faltan `resources.assets` y/o `resources.assets.resS`; la copia está incompleta. |
 | `compat.assets_dir_missing` | No hay carpeta de assets configurada. |
 | `compat.manifest_missing` | No existen assets extraídos (`assets/manifest.json`). |
 | `compat.manifest_invalid` | JSON inválido o ilegible. |
-| `compat.manifest_schema` | `schema` distinto de `1`; re-extraer. |
-| `compat.extractor_outdated` | `extractorVersion` distinta de `2`; re-extraer. |
+| `compat.manifest_schema` | `schema` distinto de `2`; re-extraer. |
+| `compat.extractor_outdated` | `extractorVersion` distinta de `3`; re-extraer. |
 | `compat.manifest_game_version` | Los assets son de otra versión de RimWorld; re-extraer. |
 | `compat.manifest_fingerprint_invalid` | Falta una huella SHA-256 válida en el manifiesto. |
 | `compat.manifest_dlc_mismatch` | Los DLC del manifiesto no coinciden con los de la copia; re-extraer. |
 | `compat.fingerprint_error` | Error de lectura al calcular la huella de la copia. |
 | `compat.fingerprint_mismatch` | La copia cambió o los assets son de otra instalación; re-extraer. |
 | `compat.fingerprint_unverified` | Versión soportada pero huella/combinación de DLC no verificada en el catálogo. |
-| `compat.assets_incomplete` | Los conteos/tamaños reales de assets no coinciden con el manifiesto; re-extraer. |
+| `compat.assets_incomplete` | Los conteos/tamaños o los hashes SHA-256 por archivo no coinciden con el manifiesto; re-extraer. |
 | `compat.patch_failed` | Falló un parche Harmony crítico; ver `data/logs/patches.log`. |
 | `compat.ok` | Copia compatible y lista para iniciar. |
 
@@ -105,5 +107,5 @@ Si falla, **Jugar** queda deshabilitado, se muestra el mensaje/código y **Extra
   - manifiesto faltante, JSON corrupto, schema/extractor viejo, huella distinta, DLC distintos, assets con conteos alterados;
   - caché vacía, corrupta o de otro namespace;
   - parche crítico faltante y parche opcional faltante;
-  - ejecución offline y con la copia real `1.7.5028 rev893 + 5 DLC`.
+  - ejecución offline y con la copia real `1.7.5041 rev1065 + 5 DLC`.
 - En todas las pruebas de fallo se verifica que no se creen ni modifiquen Prefs/saves del usuario.

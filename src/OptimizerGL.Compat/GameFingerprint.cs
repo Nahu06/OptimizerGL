@@ -10,7 +10,7 @@ public static class GameFingerprint
 
     private static readonly ConcurrentDictionary<string, CachedFileHash> FileHashes = new(StringComparer.Ordinal);
 
-    public static string Compute(string version, string assemblyPath, string coreZipPath, IEnumerable<KeyValuePair<string, string>> dlcZipPaths, string resourcesAssetsPath)
+    public static string Compute(string version, string assemblyPath, string coreZipPath, IEnumerable<KeyValuePair<string, string>> dlcZipPaths, string resourcesAssetsPath, string resourcesResSPath = null)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AppendText(hash, Scheme + "\n");
@@ -24,10 +24,26 @@ public static class GameFingerprint
                 AppendFileHash(hash, "dlc:" + pair.Key, pair.Value);
             }
         }
-        if (!string.IsNullOrEmpty(resourcesAssetsPath) && File.Exists(resourcesAssetsPath))
+        if (!string.IsNullOrEmpty(resourcesAssetsPath))
         {
+            if (!File.Exists(resourcesAssetsPath))
+            {
+                throw new FileNotFoundException("falta resources.assets para calcular la huella", resourcesAssetsPath);
+            }
+
             AppendFileHash(hash, "resources", resourcesAssetsPath);
         }
+
+        if (!string.IsNullOrEmpty(resourcesResSPath))
+        {
+            if (!File.Exists(resourcesResSPath))
+            {
+                throw new FileNotFoundException("falta resources.assets.resS para calcular la huella", resourcesResSPath);
+            }
+
+            AppendFileHash(hash, "resourcesResS", resourcesResSPath);
+        }
+
         return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
     }
 
@@ -38,7 +54,7 @@ public static class GameFingerprint
             throw new ArgumentNullException(nameof(layout));
         }
         IEnumerable<KeyValuePair<string, string>> dlcZips = layout.DlcArchives.Select(archive => new KeyValuePair<string, string>(archive.Name, archive.ZipPath));
-        return Compute(layout.Version, layout.AssemblyPath, layout.CoreZipPath, dlcZips, layout.ResourcesAssetsPath);
+        return Compute(layout.Version, layout.AssemblyPath, layout.CoreZipPath, dlcZips, layout.ResourcesAssetsPath, layout.ResourcesResSPath);
     }
 
     public static void ClearFileHashCache()

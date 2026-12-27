@@ -8,6 +8,9 @@ namespace UnityEngine
     {
         private const int MaxMeshInstancesPerDraw = 1023;
 
+        private static readonly bool ShaderFamilyMapEnabled = string.Equals(
+            Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_SHADER_FAMILY_MAP"), "on", StringComparison.OrdinalIgnoreCase);
+
         private static readonly HashSet<string> AdditiveShaderNames = new(StringComparer.OrdinalIgnoreCase)
         {
             "MoteGlow", "MoteGlowPulse", "MoteGlowPulseLow", "MoteGlowPulseLink", "MoteGlowFlicker", "MoteGlowMasked",
@@ -96,6 +99,11 @@ namespace UnityEngine
             public float AlphaCutoff;
             public bool DepthTest;
             public bool DepthWrite;
+            public byte CullMode;
+            public bool FlipTextureST;
+            public IReadOnlyDictionary<string, byte> TextureWrapOverrides;
+            public string KeywordVariant;
+            public int StateVersion;
         }
 
         private static readonly Dictionary<Material, MaterialDrawInfoEntry> materialDrawCache = new();
@@ -366,6 +374,8 @@ namespace UnityEngine
 
             if (RenderTexture.active is RenderTexture target && texture is Texture2D sourceTexture)
             {
+                // No heredar un bake anterior si este draw no fue confirmado.
+                target.GpuBaked = false;
                 if (!RimWorld.Engine.Engine.Headless
                     && !string.Equals(Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_GPU_ATLAS"), "off", StringComparison.OrdinalIgnoreCase))
                 {
@@ -375,10 +385,24 @@ namespace UnityEngine
                     int gpuDstH = Mathf.RoundToInt(screenRect.height);
                     if (gpuDstW > 0 && gpuDstH > 0 && target.width > 0 && target.height > 0)
                     {
-                        target.GpuBaked = true;
-                        RimWorld.Engine.Engine.Graphics.BlitToRenderTarget(target.GetHashCode(), GUI.Hash(sourceTexture),
-                            gpuDstX, gpuDstY, gpuDstW, gpuDstH, u0, v0, u1, v1, GUI.Pack(color));
-                        return;
+                        try
+                        {
+                            bool blitted = RimWorld.Engine.Engine.Graphics.BlitToRenderTargetAndWait(target.GetHashCode(), GUI.Hash(sourceTexture),
+                                gpuDstX, gpuDstY, gpuDstW, gpuDstH, u0, v0, u1, v1, GUI.Pack(color));
+                            if (blitted)
+                            {
+                                target.GpuBaked = true;
+                                return;
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            RimWorld.Engine.Engine.Log.Exception(exception);
+                        }
+
+                        // False o una excepción deben caer al fallback CPU, no
+                        // dejar una textura marcada como bake GPU válida.
+                        target.GpuBaked = false;
                     }
                 }
 
@@ -456,9 +480,12 @@ namespace UnityEngine
             uint rgba = GUI.Pack(color);
             float vTop = 1f - v1;
             float vBottom = 1f - v0;
-            float[] corners = GUI.TransformQuad(screenRect);
+            Vector2 cp0 = GUIUtility.GUIToScreenPoint(new Vector2(screenRect.x, screenRect.y));
+            Vector2 cp1 = GUIUtility.GUIToScreenPoint(new Vector2(screenRect.xMax, screenRect.y));
+            Vector2 cp2 = GUIUtility.GUIToScreenPoint(new Vector2(screenRect.xMax, screenRect.yMax));
+            Vector2 cp3 = GUIUtility.GUIToScreenPoint(new Vector2(screenRect.x, screenRect.yMax));
             RimWorld.Engine.Engine.Graphics.DrawUiQuad(
-                GUI.Hash(texture), maskTexture, uiMode, corners, u0, vTop, u1, vBottom, rgba, matColor, colorTwo);
+                GUI.Hash(texture), maskTexture, uiMode, cp0.x, cp0.y, cp1.x, cp1.y, cp2.x, cp2.y, cp3.x, cp3.y, u0, vTop, u1, vBottom, rgba, matColor, colorTwo);
         }
 
         private static Type cachedWorldCameraManagerType;
@@ -579,6 +606,16 @@ namespace UnityEngine
             return Camera.main;
         }
 
+        private static byte CullModeFor(Shader shader)
+        {
+            return shader?.CullModeName switch
+            {
+                "None" => RimWorld.Engine.MeshDrawItem.CullNone,
+                "Front" => RimWorld.Engine.MeshDrawItem.CullFront,
+                _ => RimWorld.Engine.MeshDrawItem.CullBack
+            };
+        }
+
         private static MaterialDrawInfoEntry MaterialDrawInfo(Material material)
         {
             Shader shader = material?.shader;
@@ -588,7 +625,8 @@ namespace UnityEngine
                 && materialDrawCache.TryGetValue(material, out MaterialDrawInfoEntry cached)
                 && ReferenceEquals(cached.Shader, shader)
                 && ReferenceEquals(cached.MainTexture, mainTexture)
-                && string.Equals(cached.MaterialName, materialName, StringComparison.Ordinal))
+                && string.Equals(cached.MaterialName, materialName, StringComparison.Ordinal)
+                && cached.StateVersion == material.StateVersion)
             {
                 return cached;
             }
@@ -603,7 +641,12 @@ namespace UnityEngine
                 Additive = AdditiveModeFor(material),
                 AlphaCutoff = AlphaCutoffFor(material, mode),
                 DepthTest = shader?.DepthTestEnabled ?? true,
-                DepthWrite = shader?.DepthWriteEnabled ?? true
+                DepthWrite = shader?.DepthWriteEnabled ?? true,
+                CullMode = CullModeFor(shader),
+                FlipTextureST = shader?.FlipTextureST ?? true,
+                TextureWrapOverrides = shader?.TextureWrapOverrides,
+                KeywordVariant = material?.KeywordVariant() ?? string.Empty,
+                StateVersion = material?.StateVersion ?? 0
             };
             if (material is not null)
             {
@@ -611,6 +654,31 @@ namespace UnityEngine
             }
 
             return entry;
+        }
+
+        private static Matrix4x4 ResolveMatrix(Material material, MaterialPropertyBlock properties, string name, Matrix4x4 fallback, out bool overridden)
+        {
+            int id = Shader.PropertyToID(name);
+            if (properties is not null && properties.TryGetMatrix(id, out Matrix4x4 propertyValue))
+            {
+                overridden = true;
+                return propertyValue;
+            }
+
+            if (material is not null && material.TryGetMatrix(id, out Matrix4x4 materialValue))
+            {
+                overridden = true;
+                return materialValue;
+            }
+
+            if (Shader.HasGlobalMatrix(id))
+            {
+                overridden = true;
+                return Shader.GetGlobalMatrix(id);
+            }
+
+            overridden = false;
+            return fallback;
         }
 
         private static bool SameMatrix(Matrix4x4 left, Matrix4x4 right)
@@ -912,6 +980,34 @@ namespace UnityEngine
                 }
             }
 
+            if (ShaderFamilyMapEnabled && ShaderDefRegistry.TryGet(shaderName, out ShaderDefInfo def))
+            {
+                if (shaderName.StartsWith("Mote", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (shaderName.Contains("Masked", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return 47;
+                    }
+
+                    if (shaderName.Contains("Glow", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return 42;
+                    }
+
+                    return 41;
+                }
+
+                if (string.Equals(def.BlendMode, "Additive", StringComparison.OrdinalIgnoreCase))
+                {
+                    return 42;
+                }
+
+                if (def.Transparent)
+                {
+                    return 25;
+                }
+            }
+
             return 0;
         }
 
@@ -948,6 +1044,11 @@ namespace UnityEngine
                 shaderName.Equals("WorldOverlayAdditiveTwoSided", StringComparison.OrdinalIgnoreCase))
             {
                 return 1;
+            }
+
+            if (string.Equals(material?.shader?.BlendModeName, "Additive", StringComparison.OrdinalIgnoreCase))
+            {
+                return 2;
             }
 
             return AdditiveShaderNames.Contains(shaderName) ? 2 : 0;
@@ -1085,6 +1186,15 @@ namespace UnityEngine
                 cachedViewProjProjection = projection;
                 cachedViewProjResult = viewProj;
                 hasCachedViewProj = true;
+            }
+
+            // Los matrices explícitos tienen prioridad sobre la camara; si no
+            // existen, se conserva el calculo optimizado y su cache.
+            worldToCamera = ResolveMatrix(material, properties, "WorldToCamera", worldToCamera, out bool worldToCameraOverridden);
+            viewProj = ResolveMatrix(material, properties, "ViewProj", viewProj, out bool viewProjOverridden);
+            if (worldToCameraOverridden && !viewProjOverridden)
+            {
+                viewProj = projection * worldToCamera;
             }
             mesh.GetPackedArrays(out float[] pos, out float[] normArray, out float[] uvArray, out float[] uv2Array, out float[] colArray, out int[] indices);
 
@@ -1380,6 +1490,10 @@ namespace UnityEngine
             drawItem.CameraPass = cameraPass;
             drawItem.DepthTest = depthTestEnabled;
             drawItem.DepthWrite = depthWriteEnabled;
+            drawItem.CullMode = drawInfo.CullMode;
+            drawItem.FlipTextureST = drawInfo.FlipTextureST;
+            drawItem.TextureWrapOverrides = drawInfo.TextureWrapOverrides;
+            drawItem.KeywordVariant = drawInfo.KeywordVariant;
             RimWorld.Engine.Engine.EnqueueMesh(drawItem);
         }
     }

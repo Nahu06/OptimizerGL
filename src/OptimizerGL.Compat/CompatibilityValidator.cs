@@ -63,7 +63,7 @@ public static class CompatibilityValidator
         result.Warnings.AddRange(layout.Warnings);
         if (!CompatibilityCatalog.IsSupportedVersion(layout.Version))
         {
-            return Fail(result, "compat.unsupported_version", $"Versión de RimWorld no soportada: '{layout.Version}'. OptimizerGL solo admite '{CompatibilityCatalog.SupportedGameVersion}'.", layout);
+            return Fail(result, "compat.unsupported_version", $"Versión de RimWorld no soportada: '{layout.Version}'. OptimizerGL admite: '{CompatibilityCatalog.SupportedVersionsLabel}'.", layout);
         }
         if (string.IsNullOrWhiteSpace(assetsDir))
         {

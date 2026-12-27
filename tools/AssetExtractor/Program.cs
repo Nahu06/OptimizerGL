@@ -76,7 +76,7 @@ public static class Program
     {
         if (!TryParseOptions(args, out ExtractOptions options, out string parseError))
         {
-            Console.Error.WriteLine(parseError);
+            WriteError(parseError);
             Console.Error.WriteLine(Usage());
             return 2;
         }
@@ -89,7 +89,7 @@ public static class Program
         {
             foreach (string parseMessage in options.Errors)
             {
-                Console.Error.WriteLine(parseMessage);
+                WriteError(parseMessage);
             }
             return 2;
         }
@@ -100,7 +100,7 @@ public static class Program
         }
         catch (Exception exception)
         {
-            Console.Error.WriteLine($"[extract][error] {exception.Message}");
+            WriteError(exception.Message);
             Console.Error.WriteLine(exception.ToString());
             return 1;
         }
@@ -109,9 +109,10 @@ public static class Program
     private static int Execute(ExtractOptions options)
     {
         Stopwatch totalWatch = Stopwatch.StartNew();
+        WriteProgress("prepare", 0, 1, "Validando la copia de RimWorld");
         if (!TryLoadGameCopy(options.GameDir, out GameCopy game, out string error))
         {
-            Console.Error.WriteLine($"[extract][error] {error}");
+            WriteError(error);
             return 2;
         }
         foreach (string warning in game.Warnings)
@@ -121,85 +122,173 @@ public static class Program
         Console.WriteLine($"[extract] juego={game.GameDir}");
         Console.WriteLine($"[extract] versión={game.Version} DLC={string.Join(",", game.Dlcs)} faltantes={string.Join(",", game.MissingDlcs)}");
         Console.WriteLine("[extract] calculando huella de la copia...");
+        WriteProgress("prepare", 0, 1, "Calculando la huella de la copia");
         game.Fingerprint = ComputeFingerprint(game);
         Console.WriteLine($"[extract] huella=sha256:{game.Fingerprint}");
+        WriteProgress("prepare", 1, 1, "Copia validada");
 
         string assetsDir = options.AssetsDir;
+        if (!ValidateAssetsDestination(assetsDir, options, out string destinationError))
+        {
+            WriteError(destinationError);
+            return 2;
+        }
         string manifestPath = Path.Combine(assetsDir, "manifest.json");
         ExtractionManifest existing = ExtractionManifest.Load(manifestPath);
-        bool upToDate = existing is not null
+        bool metadataMatches = existing is not null
             && existing.Schema == CompatibilityCatalog.ManifestSchema
             && existing.ExtractorVersion == ExtractorVersion
             && existing.GameVersion == game.Version
-            && existing.GameFingerprint == "sha256:" + game.Fingerprint
-            && existing.MatchesCounts(ComputeAssetStats(assetsDir));
+            && existing.GameFingerprint == "sha256:" + game.Fingerprint;
+        bool upToDate = metadataMatches && existing.Matches(ComputeAssetStats(assetsDir));
         if (options.Verify)
         {
             if (upToDate)
             {
                 Console.WriteLine($"[extract] verificación OK: {manifestPath} coincide con la copia de RimWorld");
+                WriteProgress("done", 1, 1, "Verificación completada");
                 return 0;
             }
-            Console.WriteLine($"[extract] verificación FALLÓ: {manifestPath} no coincide o está incompleto");
+            WriteError($"verificación FALLÓ: {manifestPath} no coincide o está incompleto");
             return 1;
         }
         if (upToDate && !options.Force)
         {
             Console.WriteLine($"[extract] assets al día en {assetsDir}; no se re-extrae (usá --force para forzar)");
+            WriteProgress("done", 1, 1, "Assets al día; no se re-extrae");
             return 0;
         }
         if (existing is not null && !options.Force)
         {
-            string reason = existing.GameFingerprint != "sha256:" + game.Fingerprint ? "huella distinta" : existing.MatchesCounts(ComputeAssetStats(assetsDir)) ? "versión de extractor distinta" : "assets incompletos o modificados";
+            string reason = existing.GameFingerprint != "sha256:" + game.Fingerprint
+                ? "huella distinta"
+                : existing.Schema != CompatibilityCatalog.ManifestSchema || existing.ExtractorVersion != ExtractorVersion
+                    ? "versión de extractor distinta"
+                    : "assets incompletos o modificados";
             Console.WriteLine($"[extract] se re-extrae: {reason}");
         }
 
-        PrepareAssetsDirectory(assetsDir);
-        Console.WriteLine($"[extract] destino={assetsDir}");
-        Stopwatch watch = Stopwatch.StartNew();
-        var stats = new ExtractionRunStats();
-        foreach (ArchiveSource archive in game.Archives)
+        string stagingDir = assetsDir + ".staging-" + Guid.NewGuid().ToString("N");
+        bool committed = false;
+        try
         {
-            ExtractArchive(archive, assetsDir, stats);
-        }
-        CopyBundledFont(assetsDir, stats);
-        stats.ZipSeconds = watch.Elapsed.TotalSeconds;
-        Console.WriteLine($"[extract] zips listos en {stats.ZipSeconds:F1}s: texturas={stats.TexturesDecoded} fallos={stats.TextureFailures} sonidos={stats.SoundsWritten} textos={stats.TextsWritten} fuentes={stats.FontsWritten}");
-        watch.Restart();
-        ExtractUnityOverlay(game, assetsDir, stats);
-        stats.UnitySeconds = watch.Elapsed.TotalSeconds;
-        Console.WriteLine($"[extract] recursos Unity listos en {stats.UnitySeconds:F1}s: overlays={stats.UnityOverlays} extras={stats.UnityExtras} fallos={stats.UnityFailures}");
-        watch.Restart();
-        ExtractBundleExtras(game, assetsDir, stats);
-        stats.BundleSeconds = watch.Elapsed.TotalSeconds;
-        Console.WriteLine($"[extract] bundles listos en {stats.BundleSeconds:F1}s: extras={stats.BundleExtras} fallos={stats.BundleFailures}");
+            PrepareStagingDirectory(stagingDir);
+            Console.WriteLine($"[extract] destino={assetsDir}");
+            Console.WriteLine($"[extract] staging={stagingDir}");
+            Stopwatch watch = Stopwatch.StartNew();
+            var stats = new ExtractionRunStats();
+            var textureOwners = new Dictionary<string, TextureRecord>(StringComparer.OrdinalIgnoreCase);
+            var collisions = new List<AssetCollision>();
+            WriteProgress("archives", 0, 0, "Leyendo directorios de archivos ZIP");
+            long archiveEntryTotal = CountArchiveEntries(game.Archives);
+            long archiveEntriesProcessed = 0;
+            WriteProgress("archives", 0, archiveEntryTotal, $"Preparando {archiveEntryTotal} entradas de {game.Archives.Count} archivos");
+            int archiveIndex = 0;
+            foreach (ArchiveSource archive in game.Archives)
+            {
+                archiveIndex++;
+                WriteProgress("archives", archiveEntriesProcessed, archiveEntryTotal, $"Leyendo {archive.Dlc ?? "Core"} ({archiveIndex}/{game.Archives.Count})");
+                int processed = ExtractArchive(archive, stagingDir, stats, textureOwners, collisions, archiveIndex, game.Archives.Count, archiveEntriesProcessed, archiveEntryTotal);
+                archiveEntriesProcessed += processed;
+                WriteProgress("archives", archiveEntriesProcessed, archiveEntryTotal, $"Archivo {archive.Dlc ?? "Core"} procesado ({archiveIndex}/{game.Archives.Count})");
+            }
+            if (archiveEntriesProcessed != archiveEntryTotal)
+            {
+                throw new InvalidOperationException($"conteo de archivos inconsistente: procesadas={archiveEntriesProcessed}, total={archiveEntryTotal}");
+            }
+            CopyBundledFont(stagingDir, stats);
+            stats.ZipSeconds = watch.Elapsed.TotalSeconds;
+            Console.WriteLine($"[extract] zips listos en {stats.ZipSeconds:F1}s: texturas={stats.TexturesDecoded} fallos={stats.TextureFailures} sonidos={stats.SoundsWritten} textos={stats.TextsWritten} fuentes={stats.FontsWritten}");
+            watch.Restart();
+            ExtractUnityOverlay(game, stagingDir, stats, textureOwners);
+            stats.UnitySeconds = watch.Elapsed.TotalSeconds;
+            Console.WriteLine($"[extract] recursos Unity listos en {stats.UnitySeconds:F1}s: overlays={stats.UnityOverlays} extras={stats.UnityExtras} fallos={stats.UnityFailures}");
+            watch.Restart();
+            ExtractBundleExtras(game, stagingDir, stats);
+            stats.BundleSeconds = watch.Elapsed.TotalSeconds;
+            Console.WriteLine($"[extract] bundles listos en {stats.BundleSeconds:F1}s: extras={stats.BundleExtras} fallos={stats.BundleFailures}");
+            WriteProgress("finalize", 0, 4, "Validando archivos extraídos");
 
-        var manifest = new ExtractionManifest
-        {
-            Schema = CompatibilityCatalog.ManifestSchema,
-            EngineVersion = EngineVersion,
-            ExtractorVersion = ExtractorVersion,
-            GameVersion = game.Version,
-            GameFingerprint = "sha256:" + game.Fingerprint,
-            SourceGameDir = game.GameDir,
-            ExtractedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
-            Dlc = new List<string>(game.Dlcs),
-            MissingDlc = new List<string>(game.MissingDlcs),
-            Assets = ComputeAssetStats(assetsDir)
-        };
-        manifest.Save(manifestPath);
-        totalWatch.Stop();
-        Console.WriteLine($"[extract] manifiesto escrito: {manifestPath}");
-        foreach (var pair in manifest.Assets)
-        {
-            Console.WriteLine($"[extract] {pair.Key}: {pair.Value.Count} archivos, {pair.Value.Bytes} bytes");
+            if (stats.TextureFailures > 0 || stats.UnityFailures > 0 || stats.BundleFailures > 0)
+            {
+                WriteError($"extracción con fallos: texturas={stats.TextureFailures} unity={stats.UnityFailures} bundles={stats.BundleFailures}; no se reemplazan los assets existentes");
+                return 1;
+            }
+            Dictionary<string, AssetInventoryStats> assetsStats = ComputeAssetStats(stagingDir);
+            WriteProgress("finalize", 1, 4, "Inventario de assets completado; validando requisitos");
+            if (!ValidateRequiredAssets(assetsStats, out string missingError))
+            {
+                WriteError(missingError);
+                return 1;
+            }
+            WriteProgress("finalize", 2, 4, "Validación completada; escribiendo manifiesto");
+            var manifest = new ExtractionManifest
+            {
+                Schema = CompatibilityCatalog.ManifestSchema,
+                EngineVersion = EngineVersion,
+                ExtractorVersion = ExtractorVersion,
+                GameVersion = game.Version,
+                GameFingerprint = "sha256:" + game.Fingerprint,
+                SourceGameDir = game.GameDir,
+                ExtractedAt = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                Dlc = new List<string>(game.Dlcs),
+                MissingDlc = new List<string>(game.MissingDlcs),
+                Assets = assetsStats,
+                Collisions = collisions
+            };
+            manifest.Save(Path.Combine(stagingDir, "manifest.json"));
+            WriteProgress("finalize", 3, 4, "Manifiesto escrito; preparando reemplazo atómico");
+            if (!CommitAssetsDirectory(assetsDir, stagingDir, out string commitError))
+            {
+                WriteError(commitError);
+                return 1;
+            }
+            committed = true;
+            WriteProgress("finalize", 4, 4, "Reemplazo atómico completado");
+            WriteProgress("done", 1, 1, "Extracción completada");
+            totalWatch.Stop();
+            Console.WriteLine($"[extract] manifiesto escrito: {manifestPath}");
+            foreach (var pair in manifest.Assets)
+            {
+                Console.WriteLine($"[extract] {pair.Key}: {pair.Value.Count} archivos, {pair.Value.Bytes} bytes");
+            }
+            if (collisions.Count > 0)
+            {
+                Console.WriteLine($"[extract] colisiones resueltas: {collisions.Count} (detalle en manifest.collisions)");
+            }
+            Console.WriteLine($"[extract] terminado en {totalWatch.Elapsed.TotalSeconds:F1}s");
+            return 0;
         }
-        Console.WriteLine($"[extract] terminado en {totalWatch.Elapsed.TotalSeconds:F1}s");
-        if (stats.TextureFailures > 0 || stats.UnityFailures > 0)
+        catch (Exception exception)
         {
-            Console.WriteLine($"[extract][warn] hubo fallos: texturas={stats.TextureFailures} unity={stats.UnityFailures} bundles={stats.BundleFailures}");
+            WriteError(exception.Message);
+            Console.Error.WriteLine(exception.ToString());
+            return 1;
         }
-        return 0;
+        finally
+        {
+            if (!committed)
+            {
+                TryDeleteDirectory(stagingDir);
+            }
+        }
+    }
+
+    private static void WriteProgress(string phase, long current, long total, string message)
+    {
+        string json = JsonSerializer.Serialize(new
+        {
+            phase,
+            current,
+            total,
+            message
+        });
+        Console.WriteLine("[extract-progress] " + json);
+    }
+
+    private static void WriteError(string message)
+    {
+        Console.Error.WriteLine($"[extract][error] {message}");
     }
 
     private static bool TryLoadGameCopy(string gameDir, out GameCopy game, out string error)
@@ -233,9 +322,9 @@ public static class Program
             return false;
         }
         string version = File.ReadAllText(versionFile).Trim().Trim('\uFEFF');
-        if (!string.Equals(version, SupportedVersion, StringComparison.Ordinal))
+        if (!CompatibilityCatalog.IsSupportedVersion(version))
         {
-            error = $"versión de RimWorld no soportada: '{version}'. OptimizerGL soporta '{SupportedVersion}'";
+            error = $"versión de RimWorld no soportada: '{version}'. OptimizerGL admite: '{CompatibilityCatalog.SupportedVersionsLabel}'";
             return false;
         }
         string coreZip = Path.Combine(fullGameDir, "Assets.zip");
@@ -298,18 +387,8 @@ public static class Program
         game.ResourcesResSPath = Path.Combine(game.DataDir, "resources.assets.resS");
         if (!File.Exists(game.ResourcesAssetsPath) || !File.Exists(game.ResourcesResSPath))
         {
-            game.Warnings.Add($"no se encontraron resources.assets/.resS en {game.DataDir}; se omiten overlays Core y extras");
-            game.ResourcesAssetsPath = null;
-            game.ResourcesResSPath = null;
-        }
-        else
-        {
-            string dataRel = Path.GetFileName(game.DataDir);
-            string recordsDir = Path.Combine(fullGameDir, dataRel, "Resources");
-            if (!Directory.Exists(recordsDir))
-            {
-                game.Warnings.Add($"no existe {recordsDir}");
-            }
+            error = $"faltan resources.assets y/o resources.assets.resS en {game.DataDir}";
+            return false;
         }
         game.Archives.Add(new ArchiveSource { Dlc = null, ZipPath = coreZip });
         foreach (string dlc in KnownDlc)
@@ -328,10 +407,16 @@ public static class Program
             {
                 game.BundlePaths[dlc] = bundle;
             }
-            if (ExtraBundleTextures.ContainsKey(dlc) && !File.Exists(bundle))
+            else if (ExtraBundleTextures.ContainsKey(dlc))
             {
-                game.Warnings.Add($"no se encontró bundle de {dlc}: {bundle}");
+                error = $"falta el bundle requerido de {dlc}: {bundle}";
+                return false;
             }
+        }
+        if (game.MissingDlcs.Count > 0)
+        {
+            error = $"faltan DLC oficiales requeridos: {string.Join(", ", game.MissingDlcs)}";
+            return false;
         }
         return true;
     }
@@ -341,57 +426,220 @@ public static class Program
         IEnumerable<KeyValuePair<string, string>> dlcZips = game.Archives
             .Where(archive => archive.Dlc is not null)
             .Select(archive => new KeyValuePair<string, string>(archive.Dlc, archive.ZipPath));
-        return GameFingerprint.Compute(game.Version, game.AssemblyPath, game.CoreZipPath, dlcZips, game.ResourcesAssetsPath);
+        return GameFingerprint.Compute(game.Version, game.AssemblyPath, game.CoreZipPath, dlcZips, game.ResourcesAssetsPath, game.ResourcesResSPath);
     }
 
-    private static void PrepareAssetsDirectory(string assetsDir)
+    private static bool ValidateAssetsDestination(string assetsDir, ExtractOptions options, out string error)
     {
-        Directory.CreateDirectory(assetsDir);
-        string manifestPath = Path.Combine(assetsDir, "manifest.json");
-        if (File.Exists(manifestPath))
+        error = null;
+        string full;
+        try
         {
-            File.Delete(manifestPath);
+            full = Path.GetFullPath(assetsDir);
         }
+        catch (Exception exception)
+        {
+            error = $"ruta de assets inválida: {exception.Message}";
+            return false;
+        }
+
+        string trimmed = PortablePaths.TrimDirectorySeparator(full);
+        string root = PortablePaths.TrimDirectorySeparator(Path.GetPathRoot(trimmed) ?? "");
+        if (string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, root, StringComparison.Ordinal))
+        {
+            error = "destino de assets inválido: no puede ser la raíz del sistema de archivos";
+            return false;
+        }
+
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(home)
+            && string.Equals(trimmed, PortablePaths.TrimDirectorySeparator(Path.GetFullPath(home)), StringComparison.Ordinal))
+        {
+            error = "destino de assets inválido: no puede ser la carpeta personal del usuario";
+            return false;
+        }
+
+        string cwd = PortablePaths.TrimDirectorySeparator(Path.GetFullPath(Directory.GetCurrentDirectory()));
+        if (string.Equals(trimmed, cwd, StringComparison.Ordinal))
+        {
+            error = "destino de assets inválido: no puede ser la carpeta actual de trabajo";
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.GameDir))
+        {
+            string game = PortablePaths.TrimDirectorySeparator(Path.GetFullPath(options.GameDir));
+            if (string.Equals(trimmed, game, StringComparison.Ordinal) || IsInside(trimmed, game) || IsInside(game, trimmed))
+            {
+                error = "destino de assets inválido: no puede ser la carpeta del juego ni contenerla";
+                return false;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.PortableRoot))
+        {
+            string portableRoot = PortablePaths.TrimDirectorySeparator(Path.GetFullPath(options.PortableRoot));
+            if (string.Equals(trimmed, portableRoot, StringComparison.Ordinal) || IsInside(trimmed, portableRoot))
+            {
+                error = "destino de assets inválido: no puede ser la raíz portable ni contenerla";
+                return false;
+            }
+        }
+
+        if (File.Exists(full) && !Directory.Exists(full))
+        {
+            error = $"destino de assets inválido: existe un archivo en {full}";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsInside(string root, string candidate)
+    {
+        string rootFull = PortablePaths.TrimDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        string candidateFull = Path.GetFullPath(candidate);
+        return candidateFull.StartsWith(rootFull, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
+    private static void PrepareStagingDirectory(string stagingDir)
+    {
+        TryDeleteDirectory(stagingDir);
+        Directory.CreateDirectory(stagingDir);
         foreach (string dir in new[] { "textures", "dds-originals", "sounds", "sounds-dlc", "texts", "fonts" })
         {
-            string target = Path.Combine(assetsDir, dir);
-            if (Directory.Exists(target))
-            {
-                Directory.Delete(target, true);
-            }
-            Directory.CreateDirectory(target);
-        }
-        string meta = Path.Combine(assetsDir, ".texture-meta.tsv");
-        if (File.Exists(meta))
-        {
-            File.Delete(meta);
+            Directory.CreateDirectory(Path.Combine(stagingDir, dir));
         }
     }
 
-    private static void ExtractArchive(ArchiveSource archive, string assetsDir, ExtractionRunStats stats)
+    private static bool CommitAssetsDirectory(string assetsDir, string stagingDir, out string error)
+    {
+        error = null;
+        string fullAssets = Path.GetFullPath(assetsDir);
+        string parent = Path.GetDirectoryName(fullAssets.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        if (string.IsNullOrEmpty(parent))
+        {
+            error = $"no se pudo resolver el directorio padre de {assetsDir}";
+            return false;
+        }
+
+        Directory.CreateDirectory(parent);
+        string backup = fullAssets + ".backup-" + Guid.NewGuid().ToString("N");
+        bool hadExisting = Directory.Exists(fullAssets);
+        try
+        {
+            if (hadExisting)
+            {
+                Directory.Move(fullAssets, backup);
+            }
+
+            Directory.Move(stagingDir, fullAssets);
+        }
+        catch (Exception exception)
+        {
+            if (!Directory.Exists(fullAssets) && Directory.Exists(backup))
+            {
+                try
+                {
+                    Directory.Move(backup, fullAssets);
+                }
+                catch
+                {
+                }
+            }
+
+            error = $"no se pudo reemplazar el directorio de assets de forma atómica: {exception.Message}";
+            return false;
+        }
+
+        if (hadExisting)
+        {
+            try
+            {
+                Directory.Delete(backup, true);
+            }
+            catch (Exception exception)
+            {
+                Console.WriteLine($"[extract][warn] no se pudo borrar el respaldo {backup}: {exception.Message}");
+            }
+        }
+
+        return true;
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, true);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static bool ValidateRequiredAssets(Dictionary<string, AssetInventoryStats> stats, out string error)
+    {
+        error = null;
+        var missing = new List<string>();
+        foreach (string category in new[] { "textures", "ddsOriginals", "sounds", "soundsDlc", "texts", "fonts" })
+        {
+            if (!stats.TryGetValue(category, out AssetInventoryStats value) || value.Count <= 0)
+            {
+                missing.Add(category);
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            error = $"faltan assets requeridos: {string.Join(", ", missing)}";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static long CountArchiveEntries(IEnumerable<ArchiveSource> archives)
+    {
+        long total = 0;
+        foreach (ArchiveSource archive in archives)
+        {
+            using var zip = new ZipReader(archive.ZipPath);
+            total += zip.Entries.Count(entry => !entry.Name.EndsWith("/", StringComparison.Ordinal));
+        }
+        return total;
+    }
+
+    private static int ExtractArchive(ArchiveSource archive, string assetsDir, ExtractionRunStats stats, Dictionary<string, TextureRecord> textureOwners, List<AssetCollision> collisions, int archiveIndex, int archiveCount, long archiveOffset, long archiveEntryTotal)
     {
         string label = archive.Dlc ?? "Core";
         using var zip = new ZipReader(archive.ZipPath);
         Console.WriteLine($"[extract] {label}: {zip.Entries.Count} entradas");
-        int processed = 0;
+        int textureProcessed = 0;
+        int entryProcessed = 0;
+        int entryTotal = zip.Entries.Count(entry => !entry.Name.EndsWith("/", StringComparison.Ordinal));
+        WriteProgress("archives", archiveOffset, archiveEntryTotal, $"{label} ({archiveIndex}/{archiveCount}): 0/{entryTotal} entradas de este archivo");
         foreach (ZipEntryInfo entry in zip.Entries)
         {
             if (entry.Name.EndsWith("/", StringComparison.Ordinal))
             {
                 continue;
             }
+            entryProcessed++;
             string name = entry.Name;
             bool isTexture = name.EndsWith(".dds.split", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".dds", StringComparison.OrdinalIgnoreCase);
-            if (isTexture && ExtractTextureEntry(archive.Dlc, name, entry, zip, assetsDir, stats))
+            if (isTexture && ExtractTextureEntry(archive.Dlc, name, entry, zip, assetsDir, stats, textureOwners, collisions))
             {
-                processed++;
-                if (processed % 500 == 0)
+                textureProcessed++;
+                if (textureProcessed % 500 == 0)
                 {
-                    Console.WriteLine($"[extract] {label}: {processed} texturas procesadas (png={stats.TexturesDecoded}, fallos={stats.TextureFailures})");
+                    Console.WriteLine($"[extract] {label}: {textureProcessed} texturas procesadas (png={stats.TexturesDecoded}, fallos={stats.TextureFailures})");
                 }
-                continue;
             }
-            if (archive.Dlc is null)
+            else if (archive.Dlc is null)
             {
                 if (name.StartsWith("Resources/Sounds/", StringComparison.Ordinal) && (name.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)))
                 {
@@ -414,10 +662,16 @@ public static class Program
             {
                 WriteArchiveFile(zip, entry, assetsDir, Path.Combine("sounds-dlc", archive.Dlc), name["Sounds/".Length..], "soundsDlc", stats);
             }
+
+            if (entryProcessed == 1 || entryProcessed % 100 == 0 || entryProcessed == entryTotal)
+            {
+                WriteProgress("archives", archiveOffset + entryProcessed, archiveEntryTotal, $"{label} ({archiveIndex}/{archiveCount}): {entryProcessed}/{entryTotal} entradas de este archivo");
+            }
         }
+        return entryProcessed;
     }
 
-    private static bool ExtractTextureEntry(string dlc, string entryName, ZipEntryInfo entry, ZipReader zip, string assetsDir, ExtractionRunStats stats)
+    private static bool ExtractTextureEntry(string dlc, string entryName, ZipEntryInfo entry, ZipReader zip, string assetsDir, ExtractionRunStats stats, Dictionary<string, TextureRecord> textureOwners, List<AssetCollision> collisions)
     {
         string relative = entryName;
         if (relative.StartsWith("Resources/Textures/", StringComparison.Ordinal))
@@ -449,15 +703,6 @@ public static class Program
             Console.WriteLine($"[extract][warn] no se pudo leer {entryName}: {exception.Message}");
             return true;
         }
-        string ddsPath = Path.Combine(assetsDir, "dds-originals", relative.Replace('/', Path.DirectorySeparatorChar));
-        string ddsDir = Path.GetDirectoryName(ddsPath);
-        if (!string.IsNullOrEmpty(ddsDir))
-        {
-            Directory.CreateDirectory(ddsDir);
-        }
-        File.WriteAllBytes(ddsPath, ddsBytes);
-        string outputRelative = TextureOutputRelative(relative);
-        string outputPath = Path.Combine(assetsDir, "textures", outputRelative.Replace('/', Path.DirectorySeparatorChar));
         if (!DdsDecoder.TryDecodeDds(ddsBytes, out DecodedImage image, out string decodeError))
         {
             stats.TextureFailures++;
@@ -467,12 +712,73 @@ public static class Program
             }
             return true;
         }
+
+        string archiveLabel = dlc ?? "Core";
+        string hash = Convert.ToHexString(SHA256.HashData(ddsBytes)).ToLowerInvariant();
+        string outputRelative = TextureOutputRelative(relative);
+        if (textureOwners.TryGetValue(outputRelative, out TextureRecord previous))
+        {
+            if (string.Equals(previous.Hash, hash, StringComparison.OrdinalIgnoreCase))
+            {
+                stats.TextureDuplicates++;
+                return true;
+            }
+
+            string displacedRoot = Path.Combine("dlc", previous.Archive);
+            string previousDds = Path.Combine(assetsDir, "dds-originals", previous.Relative.Replace('/', Path.DirectorySeparatorChar));
+            string previousPng = Path.Combine(assetsDir, "textures", previous.OutputRelative.Replace('/', Path.DirectorySeparatorChar));
+            string displacedDds = Path.Combine(assetsDir, "dds-originals", displacedRoot, previous.Relative.Replace('/', Path.DirectorySeparatorChar));
+            string displacedPng = Path.Combine(assetsDir, "textures", displacedRoot, previous.OutputRelative.Replace('/', Path.DirectorySeparatorChar));
+            MoveFileIfExists(previousDds, displacedDds);
+            MoveFileIfExists(previousPng, displacedPng);
+            string displacedPath = "dlc/" + previous.Archive + "/" + outputRelative;
+            collisions.Add(new AssetCollision
+            {
+                Path = outputRelative,
+                KeptArchive = archiveLabel,
+                DisplacedArchive = previous.Archive,
+                DisplacedPath = displacedPath,
+                KeptHash = hash,
+                DisplacedHash = previous.Hash
+            });
+            Console.WriteLine($"[extract][collision] {outputRelative}: {previous.Archive} desplazado a {displacedPath}; conserva {archiveLabel}");
+        }
+
+        string ddsPath = Path.Combine(assetsDir, "dds-originals", relative.Replace('/', Path.DirectorySeparatorChar));
+        string ddsDir = Path.GetDirectoryName(ddsPath);
+        if (!string.IsNullOrEmpty(ddsDir))
+        {
+            Directory.CreateDirectory(ddsDir);
+        }
+        File.WriteAllBytes(ddsPath, ddsBytes);
+        string outputPath = Path.Combine(assetsDir, "textures", outputRelative.Replace('/', Path.DirectorySeparatorChar));
         string outputDir = Path.GetDirectoryName(outputPath) ?? assetsDir;
         Directory.CreateDirectory(outputDir);
         byte[] png = DdsDecoder.EncodePng(image.Rgba, image.Width, image.Height);
         File.WriteAllBytes(outputPath, png);
+        textureOwners[outputRelative] = new TextureRecord
+        {
+            Archive = archiveLabel,
+            Relative = relative,
+            OutputRelative = outputRelative,
+            Hash = hash
+        };
         stats.TexturesDecoded++;
         return true;
+    }
+
+    private static void MoveFileIfExists(string source, string destination)
+    {
+        if (!File.Exists(source))
+        {
+            return;
+        }
+        string dir = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        File.Move(source, destination, true);
     }
 
     private static string TextureOutputRelative(string relative)
@@ -522,8 +828,7 @@ public static class Program
         using Stream embedded = Assembly.GetExecutingAssembly().GetManifestResourceStream("LiberationSans.ttf");
         if (embedded is null)
         {
-            Console.WriteLine("[extract][warn] no se encontró la fuente incluida LiberationSans.ttf");
-            return;
+            throw new InvalidOperationException("no se encontró la fuente incluida LiberationSans.ttf");
         }
         string destination = Path.Combine(assetsDir, "fonts", "LiberationSans.ttf");
         Directory.CreateDirectory(Path.GetDirectoryName(destination) ?? assetsDir);
@@ -532,17 +837,25 @@ public static class Program
         stats.FontsWritten++;
     }
 
-    private static void ExtractUnityOverlay(GameCopy game, string assetsDir, ExtractionRunStats stats)
+    private static void ExtractUnityOverlay(GameCopy game, string assetsDir, ExtractionRunStats stats, Dictionary<string, TextureRecord> textureOwners)
     {
-        if (string.IsNullOrEmpty(game.ResourcesAssetsPath) || !File.Exists(game.ResourcesAssetsPath))
+        if (string.IsNullOrEmpty(game.ResourcesAssetsPath) || !File.Exists(game.ResourcesAssetsPath) || string.IsNullOrEmpty(game.ResourcesResSPath) || !File.Exists(game.ResourcesResSPath))
         {
-            Console.WriteLine("[extract][warn] sin resources.assets: se omite overlay de texturas Core");
+            stats.UnityFailures++;
+            Console.WriteLine("[extract][warn] faltan resources.assets/.resS: no se pueden aplicar overlays Core");
+            WriteProgress("unity", 1, 1, $"Overlays Unity no disponibles; fallos={stats.UnityFailures}");
             return;
         }
         string texturesDir = Path.Combine(assetsDir, "textures");
         var byBasename = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (string file in Directory.EnumerateFiles(texturesDir, "*", SearchOption.AllDirectories))
+        foreach (TextureRecord record in textureOwners.Values)
         {
+            if (!string.Equals(record.Archive, "Core", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string file = Path.Combine(texturesDir, record.OutputRelative.Replace('/', Path.DirectorySeparatorChar));
             string baseName = Path.GetFileName(file);
             if (!byBasename.TryGetValue(baseName, out List<string> list))
             {
@@ -565,6 +878,7 @@ public static class Program
         {
             stats.UnityFailures++;
             Console.WriteLine($"[extract][warn] no se pudo leer resources.assets: {exception.Message}");
+            WriteProgress("unity", 1, 1, $"Overlays Unity con error de lectura; fallos={stats.UnityFailures}");
             return;
         }
         Console.WriteLine($"[extract] resources.assets: {textures.Count} Texture2D");
@@ -596,64 +910,84 @@ public static class Program
         }
         var seen = new HashSet<string>(StringComparer.Ordinal);
         int index = 0;
+        WriteProgress("unity", 0, textures.Count, $"Revisando {textures.Count} texturas Unity");
         foreach (UnityTextureInfo info in textures)
         {
             index++;
-            if (info.Width <= 0 || info.Height <= 0)
+            try
             {
-                continue;
-            }
-            if (!seen.Add(info.Name))
-            {
-                continue;
-            }
-            var targets = new List<string>();
-            if (byBasename.TryGetValue(info.Name + ".png", out List<string> matches))
-            {
-                targets.AddRange(matches);
-            }
-            if (ExtraCoreTextures.TryGetValue(info.Name, out string extraRelative))
-            {
-                string extraPath = Path.Combine(texturesDir, extraRelative.Replace('/', Path.DirectorySeparatorChar));
-                if (!targets.Contains(extraPath))
+                if (info.Width <= 0 || info.Height <= 0)
                 {
-                    targets.Add(extraPath);
+                    continue;
+                }
+                if (!seen.Add(info.Name))
+                {
+                    continue;
+                }
+                var targets = new List<string>();
+                if (byBasename.TryGetValue(info.Name + ".png", out List<string> matches))
+                {
+                    targets.AddRange(matches);
+                }
+                if (ExtraCoreTextures.TryGetValue(info.Name, out string extraRelative))
+                {
+                    string extraPath = Path.Combine(texturesDir, extraRelative.Replace('/', Path.DirectorySeparatorChar));
+                    if (!targets.Contains(extraPath))
+                    {
+                        targets.Add(extraPath);
+                    }
+                }
+                if (targets.Count == 0)
+                {
+                    continue;
+                }
+                if (!UnityTextureReader.TryDecode(info, ReadResS, out byte[] rgba, out string decodeError))
+                {
+                    stats.UnityFailures++;
+                    if (stats.UnityFailures <= 20)
+                    {
+                        Console.WriteLine($"[extract][warn] Unity {info.Name}: {decodeError}");
+                    }
+                    continue;
+                }
+                FlipVertical(rgba, info.Width, info.Height);
+                byte[] png = DdsDecoder.EncodePng(rgba, info.Width, info.Height);
+                foreach (string target in targets)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target) ?? texturesDir);
+                    File.WriteAllBytes(target, png);
+                }
+                stats.UnityOverlays++;
+                if (ExtraCoreTextures.ContainsKey(info.Name))
+                {
+                    stats.UnityExtras++;
+                }
+                if (index % 500 == 0)
+                {
+                    Console.WriteLine($"[extract] Unity: {index}/{textures.Count} revisadas, overlays={stats.UnityOverlays}");
                 }
             }
-            if (targets.Count == 0)
+            finally
             {
-                continue;
-            }
-            if (!UnityTextureReader.TryDecode(info, ReadResS, out byte[] rgba, out string decodeError))
-            {
-                stats.UnityFailures++;
-                if (stats.UnityFailures <= 20)
+                if (index == 1 || index % 100 == 0 || index == textures.Count)
                 {
-                    Console.WriteLine($"[extract][warn] Unity {info.Name}: {decodeError}");
+                    WriteProgress("unity", index, textures.Count, $"Unity: {index}/{textures.Count} revisadas; overlays={stats.UnityOverlays}");
                 }
-                continue;
             }
-            FlipVertical(rgba, info.Width, info.Height);
-            byte[] png = DdsDecoder.EncodePng(rgba, info.Width, info.Height);
-            foreach (string target in targets)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? texturesDir);
-                File.WriteAllBytes(target, png);
-            }
-            stats.UnityOverlays++;
-            if (ExtraCoreTextures.ContainsKey(info.Name))
-            {
-                stats.UnityExtras++;
-            }
-            if (index % 500 == 0)
-            {
-                Console.WriteLine($"[extract] Unity: {index}/{textures.Count} revisadas, overlays={stats.UnityOverlays}");
-            }
+        }
+        if (textures.Count == 0)
+        {
+            WriteProgress("unity", 0, 0, $"Unity revisado: 0 texturas; overlays={stats.UnityOverlays}");
         }
     }
 
     private static void ExtractBundleExtras(GameCopy game, string assetsDir, ExtractionRunStats stats)
     {
+        int bundleTotal = ExtraBundleTextures
+            .Where(pair => game.Dlcs.Contains(pair.Key, StringComparer.OrdinalIgnoreCase))
+            .Sum(pair => pair.Value.Count);
+        int bundleProcessed = 0;
+        WriteProgress("bundles", 0, bundleTotal, $"Preparando {bundleTotal} texturas extra de bundles");
         foreach (var dlcPair in ExtraBundleTextures)
         {
             string dlc = dlcPair.Key;
@@ -664,13 +998,17 @@ public static class Program
             if (!game.BundlePaths.TryGetValue(dlc, out string bundlePath) || !File.Exists(bundlePath))
             {
                 stats.BundleFailures += dlcPair.Value.Count;
+                bundleProcessed += dlcPair.Value.Count;
                 Console.WriteLine($"[extract][warn] falta bundle de {dlc}: {bundlePath}");
+                WriteProgress("bundles", bundleProcessed, bundleTotal, $"Bundle {dlc}: falta el archivo requerido");
                 continue;
             }
+
+            UnityBundleReader bundle = null;
+            var textures = new List<UnityTextureInfo>();
             try
             {
-                UnityBundleReader bundle = UnityBundleReader.Open(bundlePath);
-                var textures = new List<UnityTextureInfo>();
+                bundle = UnityBundleReader.Open(bundlePath);
                 foreach (BundleEntryInfo entry in bundle.Entries)
                 {
                     string entryName = entry.Name.Replace('\\', '/');
@@ -691,17 +1029,32 @@ public static class Program
                     {
                     }
                 }
-                byte[] ReadBundleStream(string streamPath, long offset, int count)
+            }
+            catch (Exception exception)
+            {
+                stats.BundleFailures += dlcPair.Value.Count;
+                bundleProcessed += dlcPair.Value.Count;
+                Console.WriteLine($"[extract][warn] bundle {dlc}: {exception.Message}");
+                WriteProgress("bundles", bundleProcessed, bundleTotal, $"Bundle {dlc}: error de lectura");
+                continue;
+            }
+
+            byte[] ReadBundleStream(string streamPath, long offset, int count)
+            {
+                string baseName = Path.GetFileName(streamPath.Replace('\\', '/'));
+                BundleEntryInfo streamEntry = bundle.FindByBasename(baseName);
+                if (streamEntry is null)
                 {
-                    string baseName = Path.GetFileName(streamPath.Replace('\\', '/'));
-                    BundleEntryInfo streamEntry = bundle.FindByBasename(baseName);
-                    if (streamEntry is null)
-                    {
-                        throw new FileNotFoundException($"stream de bundle no encontrado: {streamPath}");
-                    }
-                    return bundle.ReadEntryRange(streamEntry, offset, count);
+                    throw new FileNotFoundException($"stream de bundle no encontrado: {streamPath}");
                 }
-                foreach (var mapping in dlcPair.Value)
+                return bundle.ReadEntryRange(streamEntry, offset, count);
+            }
+
+            foreach (var mapping in dlcPair.Value)
+            {
+                // Cada mapping se cuenta exactamente una vez, incluso si falla.
+                bundleProcessed++;
+                try
                 {
                     UnityTextureInfo found = null;
                     foreach (UnityTextureInfo candidate in textures)
@@ -716,27 +1069,34 @@ public static class Program
                     {
                         stats.BundleFailures++;
                         Console.WriteLine($"[extract][warn] textura de bundle no encontrada: {dlc}/{mapping.Key}");
-                        continue;
                     }
-                    if (!UnityTextureReader.TryDecode(found, ReadBundleStream, out byte[] rgba, out string decodeError))
+                    else if (!UnityTextureReader.TryDecode(found, ReadBundleStream, out byte[] rgba, out string decodeError))
                     {
                         stats.BundleFailures++;
                         Console.WriteLine($"[extract][warn] bundle {dlc}/{mapping.Key}: {decodeError}");
-                        continue;
                     }
-                    FlipVertical(rgba, found.Width, found.Height);
-                    string target = Path.Combine(assetsDir, "textures", mapping.Value.Replace('/', Path.DirectorySeparatorChar));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target) ?? assetsDir);
-                    File.WriteAllBytes(target, DdsDecoder.EncodePng(rgba, found.Width, found.Height));
-                    stats.BundleExtras++;
+                    else
+                    {
+                        FlipVertical(rgba, found.Width, found.Height);
+                        string target = Path.Combine(assetsDir, "textures", mapping.Value.Replace('/', Path.DirectorySeparatorChar));
+                        Directory.CreateDirectory(Path.GetDirectoryName(target) ?? assetsDir);
+                        File.WriteAllBytes(target, DdsDecoder.EncodePng(rgba, found.Width, found.Height));
+                        stats.BundleExtras++;
+                    }
                 }
-            }
-            catch (Exception exception)
-            {
-                stats.BundleFailures += dlcPair.Value.Count;
-                Console.WriteLine($"[extract][warn] bundle {dlc}: {exception.Message}");
+                catch (Exception exception)
+                {
+                    stats.BundleFailures++;
+                    Console.WriteLine($"[extract][warn] bundle {dlc}/{mapping.Key}: {exception.Message}");
+                }
+                WriteProgress("bundles", bundleProcessed, bundleTotal, $"Bundle {dlc}: {mapping.Key} procesada ({bundleProcessed}/{bundleTotal})");
             }
         }
+        if (bundleProcessed != bundleTotal)
+        {
+            throw new InvalidOperationException($"conteo de bundles inconsistente: procesadas={bundleProcessed}, total={bundleTotal}");
+        }
+        WriteProgress("bundles", bundleTotal, bundleTotal, $"Bundles revisados: {bundleTotal}/{bundleTotal}");
     }
 
     private static void FlipVertical(byte[] rgba, int width, int height)
@@ -753,33 +1113,9 @@ public static class Program
         }
     }
 
-    private static Dictionary<string, AssetStats> ComputeAssetStats(string assetsDir)
+    private static Dictionary<string, AssetInventoryStats> ComputeAssetStats(string assetsDir)
     {
-        var result = new Dictionary<string, AssetStats>(StringComparer.Ordinal)
-        {
-            ["textures"] = StatDirectory(Path.Combine(assetsDir, "textures")),
-            ["ddsOriginals"] = StatDirectory(Path.Combine(assetsDir, "dds-originals")),
-            ["sounds"] = StatDirectory(Path.Combine(assetsDir, "sounds")),
-            ["soundsDlc"] = StatDirectory(Path.Combine(assetsDir, "sounds-dlc")),
-            ["texts"] = StatDirectory(Path.Combine(assetsDir, "texts")),
-            ["fonts"] = StatDirectory(Path.Combine(assetsDir, "fonts"))
-        };
-        return result;
-    }
-
-    private static AssetStats StatDirectory(string path)
-    {
-        var stats = new AssetStats();
-        if (!Directory.Exists(path))
-        {
-            return stats;
-        }
-        foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-        {
-            stats.Count++;
-            stats.Bytes += new FileInfo(file).Length;
-        }
-        return stats;
+        return AssetInventory.Compute(assetsDir);
     }
 
     private static bool TryParseOptions(string[] args, out ExtractOptions options, out string error)
@@ -868,20 +1204,13 @@ public static class Program
         string portableRoot = null;
         if (portable || !string.IsNullOrWhiteSpace(optPortableRoot))
         {
-            string rootValue = FirstNonEmpty(optPortableRoot, Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE_ROOT"), DetectPortableRoot());
+            string explicitRoot = FirstNonEmpty(optPortableRoot, Environment.GetEnvironmentVariable("OPTIMIZERGL_PORTABLE_ROOT"));
+            string rootValue = PortablePaths.ResolvePortableRoot(explicitRoot, AppContext.BaseDirectory, cwd, preferCwdWhenNoMarker: true);
             portableRoot = FullPath(rootValue, cwd);
             options.PortableRoot = portableRoot;
         }
         string assetsValue = FirstNonEmpty(optAssetsDir, Environment.GetEnvironmentVariable("OPTIMIZERGL_ASSETS_DIR"));
-        if (string.IsNullOrWhiteSpace(assetsValue))
-        {
-            assetsValue = portableRoot is not null ? Path.Combine(portableRoot, "assets") : Path.Combine(cwd, "assets");
-            options.AssetsDir = Path.GetFullPath(assetsValue);
-        }
-        else
-        {
-            options.AssetsDir = Path.IsPathRooted(assetsValue) ? Path.GetFullPath(assetsValue) : Path.GetFullPath(Path.Combine(cwd, assetsValue));
-        }
+        options.AssetsDir = PortablePaths.ResolveAssetsDir(portable || portableRoot is not null, portableRoot, assetsValue, cwd);
         return true;
     }
 
@@ -926,25 +1255,6 @@ public static class Program
         return Path.GetFullPath(combined);
     }
 
-    private static string DetectPortableRoot()
-    {
-        string exeDir = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        DirectoryInfo dir = new(exeDir);
-        if (string.Equals(dir.Name, "engine", StringComparison.OrdinalIgnoreCase) && dir.Parent is not null)
-        {
-            return dir.Parent.FullName;
-        }
-        for (int i = 0; i < 4 && dir.Parent is not null; i++)
-        {
-            dir = dir.Parent;
-            if (string.Equals(dir.Name, "engine", StringComparison.OrdinalIgnoreCase) && dir.Parent is not null)
-            {
-                return dir.Parent.FullName;
-            }
-        }
-        return Directory.GetCurrentDirectory();
-    }
-
     private static string Usage()
     {
         return string.Join(Environment.NewLine, new[]
@@ -961,9 +1271,18 @@ public static class Program
         });
     }
 
+    private sealed class TextureRecord
+    {
+        public string Archive;
+        public string Relative;
+        public string OutputRelative;
+        public string Hash;
+    }
+
     private sealed class ExtractionRunStats
     {
         public int TexturesDecoded;
+        public int TextureDuplicates;
         public int TextureFailures;
         public int SoundsWritten;
         public int TextsWritten;

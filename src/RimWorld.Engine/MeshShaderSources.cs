@@ -2,14 +2,18 @@ namespace RimWorld.Engine;
 
 internal static class MeshShaderSources
 {
-    internal static readonly bool CutoutPlantAlpha0Enabled = !string.Equals(
-        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_PLANT_ALPHA0"), "off", StringComparison.OrdinalIgnoreCase);
-    internal static readonly bool StarsAlphaDiscardEnabled = !string.Equals(
-        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_STARS_ALPHA_DISCARD"), "off", StringComparison.OrdinalIgnoreCase);
-    internal static readonly bool StarsMipEnabled = !string.Equals(
-        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_STARS_MIP"), "off", StringComparison.OrdinalIgnoreCase);
-    internal static readonly bool TerrainLandEarlyEnabled = !string.Equals(
-        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_TERRAIN_LAND_EARLY"), "off", StringComparison.OrdinalIgnoreCase);
+    internal static readonly bool CutoutPlantAlpha0Enabled = IsOptIn("RIMWORLD_OPENGL_PLANT_ALPHA0");
+    internal static readonly bool StarsAlphaDiscardEnabled = IsOptIn("RIMWORLD_OPENGL_STARS_ALPHA_DISCARD");
+    internal static readonly bool StarsMipEnabled = IsOptIn("RIMWORLD_OPENGL_STARS_MIP");
+    internal static readonly bool TerrainLandEarlyEnabled = IsOptIn("RIMWORLD_OPENGL_TERRAIN_LAND_EARLY");
+
+    internal static bool IsOptIn(string variable)
+    {
+        string value = Environment.GetEnvironmentVariable(variable);
+        return string.Equals(value, "on", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(value, "1", StringComparison.Ordinal)
+            || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static string SpecializeTerrainMode(string source, int terrainMode)
     {
@@ -211,6 +215,7 @@ internal static class MeshShaderSources
         uniform float uSunEnabled;
         uniform float uBackgroundEnabled;
         uniform vec4 uMainTexST;
+        uniform float uFlipTextureST;
         uniform float uAlphaCutoff;
         uniform vec4 uColorTwo;
         uniform int uWorldFastPath;
@@ -259,7 +264,7 @@ internal static class MeshShaderSources
         }
         vec2 flipV(vec2 uv)
         {
-            return vec2(uv.x, 1.0 - uv.y);
+            return vec2(uv.x, mix(uv.y, 1.0 - uv.y, uFlipTextureST));
         }
         float waterDiffuseIntensity(vec3 normal, vec3 lightDirection)
         {
@@ -419,7 +424,7 @@ internal static class MeshShaderSources
             vec2 distortion = 1.0 - 2.0 * texture(uNoiseTex, vec2(distortionUV.x, -distortionUV.y)).xy;
             uv += distortion * 0.0015;
             float u = mix(uv.x, 1.0 - uv.x, step(0.5, fract(uSeed.y)));
-            float cover = textureLod(uCloudTex, vec2(u, 1.0 - uv.y), 0.0).r;
+            float cover = textureLod(uCloudTex, flipV(vec2(u, uv.y)), 0.0).r;
             cover = smoothstep(0.2, 0.5, pow(cover, 0.5)) * cover;
             return cover;
         }
@@ -620,7 +625,7 @@ internal static class MeshShaderSources
                     FragColor = terrain;
                     return;
                 }
-                vec4 maskTexCol = texture(uMaskTex, vec2(vUv2.x, 1.0 - vUv2.y));
+                vec4 maskTexCol = texture(uMaskTex, flipV(vUv2));
                 if (uTerrainLandEarly > 0 && maskTexCol.a >= 0.9999)
                 {
                     if (uWorldBlend == 0.0)
@@ -685,7 +690,7 @@ internal static class MeshShaderSources
                 return;
             }
             vec2 uniUv = vUv * uMainTexST.zw + uMainTexST.xy;
-            vec2 uv = vec2(uniUv.x, 1.0 - uniUv.y);
+            vec2 uv = flipV(uniUv);
             if (uTerrainMode == 54)
             {
                 FragColor = textureLod(uTex, uniUv, 0.0);

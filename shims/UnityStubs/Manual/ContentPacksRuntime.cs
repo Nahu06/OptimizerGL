@@ -2,12 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace UnityStubs
 {
     public static class ContentPacks
     {
-        private static readonly HashSet<string> mountedFolders = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<string> mountedFolders = new();
+        private static readonly Dictionary<string, List<string>> versionDirsByFolder = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly bool ModCatalogDiag = string.Equals(Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_MODCATALOG"), "1", StringComparison.Ordinal);
+        private static int modCatalogDiagCount;
 
         private static string BuildRoot
         {
@@ -27,9 +31,125 @@ namespace UnityStubs
 
         public static void MountLoadFolder(string folder)
         {
-            if (!string.IsNullOrEmpty(folder))
+            if (string.IsNullOrEmpty(folder))
             {
-                mountedFolders.Add(Path.GetFullPath(folder));
+                return;
+            }
+
+            string full = Path.GetFullPath(folder);
+            if (!mountedFolders.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                mountedFolders.Add(full);
+            }
+        }
+
+        internal static bool TryFindMountedFile(string relativePath, string[] extensions, out string fullPath)
+        {
+            fullPath = null;
+            if (string.IsNullOrEmpty(relativePath) || mountedFolders.Count == 0)
+            {
+                return false;
+            }
+
+            string normalized = relativePath.Replace('\\', '/').Trim('/');
+            for (int m = mountedFolders.Count - 1; m >= 0; m--)
+            {
+                foreach (string candidateRoot in CandidateRoots(mountedFolders[m]))
+                {
+                    foreach (string ext in extensions)
+                    {
+                        string candidate = Path.GetFullPath(Path.Combine(candidateRoot, normalized.Replace('/', Path.DirectorySeparatorChar) + ext));
+                        if (File.Exists(candidate))
+                        {
+                            fullPath = candidate;
+                            LogModCatalog($"hit {normalized}{ext} -> {candidate}");
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            LogModCatalog($"miss {normalized}");
+            return false;
+        }
+
+        internal static List<(string RelativePath, string FullPath)> EnumerateMountedFiles(string relativeDir)
+        {
+            var results = new List<(string, string)>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string normalizedDir = (relativeDir ?? "").Replace('\\', '/').Trim('/');
+            for (int m = mountedFolders.Count - 1; m >= 0; m--)
+            {
+                foreach (string candidateRoot in CandidateRoots(mountedFolders[m]))
+                {
+                    string dirPath = normalizedDir.Length == 0
+                        ? candidateRoot
+                        : Path.GetFullPath(Path.Combine(candidateRoot, normalizedDir.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!Directory.Exists(dirPath))
+                    {
+                        continue;
+                    }
+
+                    foreach (string file in Directory.GetFiles(dirPath, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = Path.GetRelativePath(candidateRoot, file).Replace('\\', '/');
+                        string key = normalizedDir.Length == 0
+                            ? rel
+                            : normalizedDir + "/" + Path.GetRelativePath(dirPath, file).Replace('\\', '/');
+                        if (seen.Add(key))
+                        {
+                            results.Add((key, file));
+                        }
+                    }
+                }
+            }
+
+            return results;
+        }
+
+        private static IEnumerable<string> CandidateRoots(string folder)
+        {
+            foreach (string versionDir in GetVersionDirs(folder))
+            {
+                yield return Path.Combine(folder, versionDir);
+            }
+
+            yield return folder;
+        }
+
+        private static List<string> GetVersionDirs(string folder)
+        {
+            if (versionDirsByFolder.TryGetValue(folder, out List<string> cached))
+            {
+                return cached;
+            }
+
+            var dirs = new List<string>();
+            try
+            {
+                foreach (string dir in Directory.GetDirectories(folder))
+                {
+                    string name = Path.GetFileName(dir);
+                    if (Version.TryParse(name, out _))
+                    {
+                        dirs.Add(name);
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            dirs.Sort((a, b) => Version.Parse(b).CompareTo(Version.Parse(a)));
+            versionDirsByFolder[folder] = dirs;
+            return dirs;
+        }
+
+        private static void LogModCatalog(string message)
+        {
+            if (ModCatalogDiag && Interlocked.Increment(ref modCatalogDiagCount) <= 50)
+            {
+                RimWorld.Engine.Engine.Log.Message("[modcatalog] " + message);
             }
         }
 
