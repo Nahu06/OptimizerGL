@@ -79,6 +79,32 @@ public sealed partial class MainWindow : Window
     private CheckBox optMeshContentHashBox;
     private ComboBox optMeshBufferModeBox;
     private CheckBox optRenderThreadBox;
+    private CheckBox optTerrainBakeBox;
+    private CheckBox optLightOverlayBakeBox;
+    private CheckBox optBakeTilesBox;
+    private CheckBox optWorldBatchBox;
+    private CheckBox optTerrainCullingBox;
+    private CheckBox optPlantQuadOnlyBox;
+    private CheckBox optShadowOrderBox;
+    private CheckBox optSkipCloudsBox;
+    private CheckBox optSkipStarsBox;
+    private CheckBox optDeferSkyboxBox;
+    private CheckBox optWorldCullBox;
+    private CheckBox optWorldShaderFastBox;
+    private CheckBox optWorldShaderSpecializedBox;
+    private CheckBox optMapShaderSpecBox;
+    private CheckBox optFogBakeBox;
+    private CheckBox optBakeTileLegacyBlendBox;
+    private ComboBox optBakeTileSizeBox;
+    private ComboBox optBakeTileWorldBox;
+    private ComboBox optBakeTileMipsBox;
+    private ComboBox optWorldCullFrontBox;
+    private CheckBox optShaderCacheBox;
+    private CheckBox optDdsTexturesBox;
+    private CheckBox optTextLayoutCacheBox;
+    private CheckBox optGenericTextureCompressionBox;
+    private CheckBox optMultisampleBox;
+    private CheckBox optAnisotropyBox;
     private Button bakeCacheButton;
     private bool bakeCacheBusy;
 
@@ -159,6 +185,44 @@ public sealed partial class MainWindow : Window
             optMeshContentHashBox.IsChecked = config.MeshContentHash;
             optMeshBufferModeBox.SelectedItem = config.MeshBufferMode;
             optRenderThreadBox.IsChecked = config.RenderThread;
+            optTerrainBakeBox.IsChecked = config.TerrainBake;
+            optLightOverlayBakeBox.IsChecked = config.LightOverlayBake;
+            optBakeTilesBox.IsChecked = config.BakeTiles;
+            optWorldBatchBox.IsChecked = config.WorldBatch;
+            optTerrainCullingBox.IsChecked = config.TerrainCellCulling;
+            optPlantQuadOnlyBox.IsChecked = config.PlantQuadOnly;
+            optShadowOrderBox.IsChecked = config.ShadowOrder;
+            optSkipCloudsBox.IsChecked = config.SkipClouds;
+            optSkipStarsBox.IsChecked = config.SkipStars;
+            optDeferSkyboxBox.IsChecked = config.DeferSkybox;
+            optWorldCullBox.IsChecked = config.WorldCull;
+            optWorldShaderFastBox.IsChecked = config.WorldShaderFast;
+            optWorldShaderSpecializedBox.IsChecked = config.WorldShaderSpecialized;
+            optMapShaderSpecBox.IsChecked = config.MapShaderSpecialization;
+            optFogBakeBox.IsChecked = config.FogBake;
+            optBakeTileLegacyBlendBox.IsChecked = config.BakeTileLegacyBlend;
+            optBakeTileSizeBox.SelectedItem = config.BakeTileSize.ToString();
+            if (optBakeTileSizeBox.SelectedItem is null)
+            {
+                optBakeTileSizeBox.Items.Add(config.BakeTileSize.ToString());
+                optBakeTileSizeBox.SelectedItem = config.BakeTileSize.ToString();
+            }
+
+            optBakeTileWorldBox.SelectedItem = config.BakeTileWorld.ToString();
+            if (optBakeTileWorldBox.SelectedItem is null)
+            {
+                optBakeTileWorldBox.Items.Add(config.BakeTileWorld.ToString());
+                optBakeTileWorldBox.SelectedItem = config.BakeTileWorld.ToString();
+            }
+
+            optBakeTileMipsBox.SelectedItem = config.BakeTileMips;
+            optWorldCullFrontBox.SelectedItem = config.WorldCullFront;
+            optShaderCacheBox.IsChecked = config.ShaderCache;
+            optDdsTexturesBox.IsChecked = config.DdsTextures;
+            optTextLayoutCacheBox.IsChecked = config.TextLayoutCache;
+            optGenericTextureCompressionBox.IsChecked = config.GenericTextureCompression;
+            optMultisampleBox.IsChecked = config.MultisampleRasterization;
+            optAnisotropyBox.IsChecked = config.Anisotropy;
             RefreshOptimizationDependencies();
         }
         UpdateModsDirHint();
@@ -179,6 +243,20 @@ public sealed partial class MainWindow : Window
 
         optBc7EncodeBox.IsEnabled = compression;
         optJobWorkersBox.IsEnabled = optAsyncJobsBox.IsChecked == true;
+        if (optBakeTilesBox is not null)
+        {
+            optBakeTilesBox.IsEnabled = optTerrainBakeBox.IsChecked == true || optLightOverlayBakeBox.IsChecked == true;
+            bool bakeTiles = optBakeTilesBox.IsEnabled && optBakeTilesBox.IsChecked == true;
+            optBakeTileSizeBox.IsEnabled = bakeTiles;
+            optBakeTileWorldBox.IsEnabled = bakeTiles;
+            optBakeTileMipsBox.IsEnabled = bakeTiles;
+            optBakeTileLegacyBlendBox.IsEnabled = bakeTiles;
+        }
+
+        if (optWorldCullFrontBox is not null)
+        {
+            optWorldCullFrontBox.IsEnabled = optWorldCullBox.IsChecked == true;
+        }
     }
 
     private string GetGameDir()

@@ -83,11 +83,45 @@ public sealed partial class MainWindow
         optMeshContentHashBox = MakeCheck("Hash de contenido de mallas", "Valida UVs/colores/normales/índices además de MeshVersion. Apagar vuelve a solo versión+longitudes.");
         optMeshBufferModeBox = MakeCombo(new[] { "subdata", "orphan", "bufferdata" });
         optRenderThreadBox = MakeCheck("Hilo de render separado", "Apagar dibuja inline en el hilo principal (diagnóstico).");
+        optTerrainBakeBox = MakeCheck("Bake de terreno", "Hornea el terreno en tiles; apagarlo usa la textura original 1024 sin pérdida de nitidez.");
+        optLightOverlayBakeBox = MakeCheck("Bake de light overlay", "Hornea la iluminación por secciones en un render target.");
+        optBakeTilesBox = MakeCheck("Bake por tiles", "Usa tiles de 512 px en vez del bake legacy por grupo.");
+        optWorldBatchBox = MakeCheck("Batching de mundo", "Agrupa draws del mapa del mundo/planeta.");
+        optTerrainCullingBox = MakeCheck("Culling de celdas de terreno", "Descarta triángulos de terreno tapados por construcciones.");
+        optPlantQuadOnlyBox = MakeCheck("Plant quad-only", "Reduce mallas de plantas planas a un solo quad.");
+        optShadowOrderBox = MakeCheck("Shadow order", "Ordena sombras y máscaras antes de dibujar.");
+        optSkipCloudsBox = MakeCheck("Omitir nubes vacías", "No dibuja capas de nubes con opacidad cero.");
+        optSkipStarsBox = MakeCheck("Omitir estrellas", "No dibuja el cielo estrellado en el mapa del mundo.");
+        optDeferSkyboxBox = MakeCheck("Diferir skybox", "Dibuja el skybox al final del pase del mundo.");
+        optWorldCullBox = MakeCheck("Culling del mundo", "Aplica culling de caras en el mapa del mundo/planeta.");
+        optWorldShaderFastBox = MakeCheck("Fast path del shader del mundo", "Usa la variante rápida del shader de terreno/océano del mundo.");
+        optWorldShaderSpecializedBox = MakeCheck("Especialización del shader del mundo", "Compila variantes especializadas por modo para el planeta.");
+        optMapShaderSpecBox = MakeCheck("Especialización de shaders del mapa", "Compila variantes especializadas de terreno, plantas y cutouts.");
+        optFogBakeBox = MakeCheck("Bake de niebla (experimental)", "Hornea la niebla de guerra por tiles para reducir draws. Por defecto apagado.");
+        optBakeTileLegacyBlendBox = MakeCheck("Blend legacy de tiles (experimental)", "Usa la mezcla legacy al componer tiles de bake.");
+        optBakeTileSizeBox = MakeCombo(new[] { "256", "512", "1024", "2048" });
+        optBakeTileWorldBox = MakeCombo(new[] { "16", "32", "51", "102", "256" });
+        optBakeTileMipsBox = MakeCombo(new[] { "before", "off", "after" });
+        optWorldCullFrontBox = MakeCombo(new[] { "cw", "ccw" });
+        optShaderCacheBox = MakeCheck("Caché de shaders en disco", "Reutiliza programas compilados entre sesiones. Apagar recompila siempre.");
+        optDdsTexturesBox = MakeCheck("Texturas DDS de mods", "Prefiere los .dds/.dds.split montados sobre PNG sueltos al cargar texturas.");
+        optTextLayoutCacheBox = MakeCheck("Caché de layout de texto", "Reutiliza medidas de texto ya calculadas en vez de re-medir en cada frame.");
+        optGenericTextureCompressionBox = MakeCheck("Compresión genérica de texturas (experimental)", "Comprime texturas genéricas a S3TC cuando el hardware lo soporta.");
+        optMultisampleBox = MakeCheck("Rasterización multisample (MSAA)", "Activa MSAA 2x por hardware en la ventana. Por defecto desactivado.");
+        optAnisotropyBox = MakeCheck("Filtrado anisotrópico", "Filtrado anisotrópico hasta 4x en texturas del mapa. Apagar usa filtrado básico.");
 
         optAtlasCompressionBox.Checked += (_, _) => RefreshOptimizationDependencies();
         optAtlasCompressionBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
         optAsyncJobsBox.Checked += (_, _) => RefreshOptimizationDependencies();
         optAsyncJobsBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
+        optTerrainBakeBox.Checked += (_, _) => RefreshOptimizationDependencies();
+        optTerrainBakeBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
+        optLightOverlayBakeBox.Checked += (_, _) => RefreshOptimizationDependencies();
+        optLightOverlayBakeBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
+        optBakeTilesBox.Checked += (_, _) => RefreshOptimizationDependencies();
+        optBakeTilesBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
+        optWorldCullBox.Checked += (_, _) => RefreshOptimizationDependencies();
+        optWorldCullBox.Unchecked += (_, _) => RefreshOptimizationDependencies();
 
         card.Children.Add(OptRow("Compresión de atlas (caché keyed)", "Adopta las hojas horneadas desde disco en vez de re-hornearlas cada arranque (y las guarda la primera vez).", optAtlasCompressionBox));
         card.Children.Add(OptRow("Compresión rápida de atlas (BC3)", "Comprime las hojas a BC3/DXT5 al hornearlas: 75% menos VRAM que RGBA y ~100x más rápido de codificar que BC7.", optBc7EncodeBox));
@@ -104,6 +138,32 @@ public sealed partial class MainWindow
         card.Children.Add(OptRow("Hash de contenido de mallas", "Detecta cambios de UVs, colores, normales e índices aunque el juego no actualice la versión de la malla.", optMeshContentHashBox));
         card.Children.Add(OptRow("Modo de upload de buffers de malla", "Estrategia al re-subir buffers que cambian de tamaño: subdata (actual), orphan o bufferdata (a medir).", optMeshBufferModeBox));
         card.Children.Add(OptRow("Hilo de render", "Dibuja en un hilo separado del de lógica (como Unity). Apagarlo es modo diagnóstico inline.", optRenderThreadBox));
+        card.Children.Add(OptRow("Bake de terreno", "Hornea el terreno en tiles para reducir draws. Apagarlo mantiene la textura original 1024 y la nitidez del suelo.", optTerrainBakeBox));
+        card.Children.Add(OptRow("Bake de light overlay", "Hornea la iluminación por secciones en un render target para reducir draws.", optLightOverlayBakeBox));
+        card.Children.Add(OptRow("Bake por tiles", "Divide el bake de terreno/light overlay en tiles de 512 px. Requiere algún bake activo.", optBakeTilesBox));
+        card.Children.Add(OptRow("Tamaño de tile de bake (px)", "Resolución de cada tile de bake. Subir mejora la nitidez; cuesta VRAM y tiempo de horneado.", optBakeTileSizeBox));
+        card.Children.Add(OptRow("Mundo por tile de bake", "Unidades de mundo que cubre cada tile (51 por defecto). Bajarlo acerca la resolución a la nativa a costa de más tiles y VRAM.", optBakeTileWorldBox));
+        card.Children.Add(OptRow("Mips de tiles de bake", "Genera los mips del bake antes de dibujar (before), después (after) o nunca (off).", optBakeTileMipsBox));
+        card.Children.Add(OptRow("Blend legacy de tiles (experimental)", "Mezcla legacy al componer los tiles de bake. Por defecto la mezcla nueva.", optBakeTileLegacyBlendBox));
+        card.Children.Add(OptRow("Bake de niebla (experimental)", "Hornea la niebla de guerra por tiles para reducir draws. Por defecto apagado.", optFogBakeBox));
+        card.Children.Add(OptRow("Batching de mundo", "Agrupa draws del mapa del mundo/planeta.", optWorldBatchBox));
+        card.Children.Add(OptRow("Culling de celdas de terreno", "Descarta triángulos de terreno cubiertos por construcciones que tapan el piso.", optTerrainCullingBox));
+        card.Children.Add(OptRow("Plant quad-only", "Reduce mallas de plantas planas a un quad para bajar vértices.", optPlantQuadOnlyBox));
+        card.Children.Add(OptRow("Shadow order", "Reordena sombras y máscaras para reducir cambios de estado.", optShadowOrderBox));
+        card.Children.Add(OptRow("Omitir nubes vacías", "No encola capas de nubes con opacidad cero.", optSkipCloudsBox));
+        card.Children.Add(OptRow("Omitir estrellas", "No dibuja el cielo estrellado en el mundo.", optSkipStarsBox));
+        card.Children.Add(OptRow("Diferir skybox", "Dibuja el skybox al final del pase del mundo.", optDeferSkyboxBox));
+        card.Children.Add(OptRow("Culling del mundo", "Aplica culling de caras en el mundo/planeta.", optWorldCullBox));
+        card.Children.Add(OptRow("Frente del culling del mundo", "Sentido de las caras frontales en el pase del mundo (cw por defecto, ccw opcional). Solo con culling activo.", optWorldCullFrontBox));
+        card.Children.Add(OptRow("Fast path del shader del mundo", "Usa la variante rápida del shader de terreno/océano del mundo.", optWorldShaderFastBox));
+        card.Children.Add(OptRow("Especialización del shader del mundo", "Compila variantes especializadas por modo para el mundo/planeta.", optWorldShaderSpecializedBox));
+        card.Children.Add(OptRow("Especialización de shaders del mapa", "Compila variantes especializadas de terreno, plantas y cutouts.", optMapShaderSpecBox));
+        card.Children.Add(OptRow("Caché de shaders en disco", "Reutiliza programas de shader compilados entre sesiones en vez de recompilarlos en cada arranque.", optShaderCacheBox));
+        card.Children.Add(OptRow("Texturas DDS de mods", "Prefiere los .dds montados sobre los PNG sueltos al cargar texturas de mods y del juego.", optDdsTexturesBox));
+        card.Children.Add(OptRow("Caché de layout de texto", "Reutiliza medidas de texto/armado de líneas ya calculadas en vez de re-medir.", optTextLayoutCacheBox));
+        card.Children.Add(OptRow("Compresión genérica de texturas (experimental)", "Comprime texturas genéricas a S3TC si el hardware lo soporta. Por defecto apagado.", optGenericTextureCompressionBox));
+        card.Children.Add(OptRow("Rasterización multisample (MSAA)", "MSAA 2x por hardware en la ventana: suaviza bordes a costa de rendimiento. Por defecto desactivado.", optMultisampleBox));
+        card.Children.Add(OptRow("Filtrado anisotrópico", "Filtrado anisotrópico hasta 4x según el hardware. Apagar usa filtrado básico (diagnóstico).", optAnisotropyBox));
         return card;
     }
 
@@ -179,6 +239,40 @@ public sealed partial class MainWindow
             config.MeshContentHash = optMeshContentHashBox.IsChecked == true;
             config.MeshBufferMode = optMeshBufferModeBox.SelectedItem?.ToString() ?? "subdata";
             config.RenderThread = optRenderThreadBox.IsChecked == true;
+            config.TerrainBake = optTerrainBakeBox.IsChecked == true;
+            config.LightOverlayBake = optLightOverlayBakeBox.IsChecked == true;
+            config.BakeTiles = optBakeTilesBox.IsChecked == true;
+            config.WorldBatch = optWorldBatchBox.IsChecked == true;
+            config.TerrainCellCulling = optTerrainCullingBox.IsChecked == true;
+            config.PlantQuadOnly = optPlantQuadOnlyBox.IsChecked == true;
+            config.ShadowOrder = optShadowOrderBox.IsChecked == true;
+            config.SkipClouds = optSkipCloudsBox.IsChecked == true;
+            config.SkipStars = optSkipStarsBox.IsChecked == true;
+            config.DeferSkybox = optDeferSkyboxBox.IsChecked == true;
+            config.WorldCull = optWorldCullBox.IsChecked == true;
+            config.WorldShaderFast = optWorldShaderFastBox.IsChecked == true;
+            config.WorldShaderSpecialized = optWorldShaderSpecializedBox.IsChecked == true;
+            config.MapShaderSpecialization = optMapShaderSpecBox.IsChecked == true;
+            config.FogBake = optFogBakeBox.IsChecked == true;
+            config.BakeTileLegacyBlend = optBakeTileLegacyBlendBox.IsChecked == true;
+            if (int.TryParse(optBakeTileSizeBox.SelectedItem?.ToString(), out int bakeTileSize))
+            {
+                config.BakeTileSize = bakeTileSize;
+            }
+
+            if (int.TryParse(optBakeTileWorldBox.SelectedItem?.ToString(), out int bakeTileWorld))
+            {
+                config.BakeTileWorld = bakeTileWorld;
+            }
+
+            config.BakeTileMips = optBakeTileMipsBox.SelectedItem?.ToString() ?? "before";
+            config.WorldCullFront = optWorldCullFrontBox.SelectedItem?.ToString() ?? "cw";
+            config.ShaderCache = optShaderCacheBox.IsChecked == true;
+            config.DdsTextures = optDdsTexturesBox.IsChecked == true;
+            config.TextLayoutCache = optTextLayoutCacheBox.IsChecked == true;
+            config.GenericTextureCompression = optGenericTextureCompressionBox.IsChecked == true;
+            config.MultisampleRasterization = optMultisampleBox.IsChecked == true;
+            config.Anisotropy = optAnisotropyBox.IsChecked == true;
             config.NormalizeOptimizations();
             optBc7EncodeBox.IsChecked = config.Bc7AtlasEncode;
             optAtlasCompressionBox.IsChecked = config.AtlasCompression;

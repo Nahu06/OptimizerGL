@@ -25,6 +25,8 @@ public sealed class HostPaths
     public bool BakeCache { get; private set; }
     public bool Help { get; private set; }
     public bool CompatCheck { get; private set; }
+    public double StopAfterPlaySeconds { get; private set; }
+    public string ScreenshotPath { get; private set; }
     public int Frames { get; private set; } = 1200;
     public List<string> Warnings { get; } = new();
 
@@ -126,6 +128,26 @@ public sealed class HostPaths
                         return false;
                     }
                     paths.Frames = parsedFrames;
+                    break;
+                case "--stop-after-play":
+                    string stopValue = null;
+                    if (!ReadValue(args, ref i, inlineValue, out stopValue, out error))
+                    {
+                        return false;
+                    }
+                    if (!double.TryParse(stopValue, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double stopSeconds) || stopSeconds <= 0)
+                    {
+                        error = $"valor inválido para --stop-after-play: {stopValue}";
+                        return false;
+                    }
+                    paths.StopAfterPlaySeconds = stopSeconds;
+                    break;
+                case "--screenshot":
+                    if (!ReadValue(args, ref i, inlineValue, out string screenshotPath, out error))
+                    {
+                        return false;
+                    }
+                    paths.ScreenshotPath = screenshotPath;
                     break;
                 default:
                     if (raw.StartsWith("-", StringComparison.Ordinal))
@@ -266,6 +288,8 @@ public sealed class HostPaths
             "  --portable              usa <raíz>/assets y <raíz>/data junto al motor",
             "  --portable-root <ruta>  fija la raíz portable (por defecto se detecta desde engine/)",
             "  --frames <N>            cantidad de frames a ejecutar",
+            "  --stop-after-play <s>   sale automáticamente tras <s> segundos en la escena Play",
+            "  --screenshot <ruta>     guarda una captura PNG al salir por --stop-after-play",
             "  --headless              modo sin ventana OpenGL",
             "  --compat-check          valida versión, manifiesto y huella sin iniciar el juego",
             "  --textures <ruta>       override legado de la carpeta de texturas",

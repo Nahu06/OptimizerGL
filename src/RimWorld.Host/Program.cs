@@ -1560,6 +1560,11 @@ public static class Program
             glGraphics?.GlVersion ?? "", glGraphics?.GlVendor ?? "", glGraphics?.GlRenderer ?? "",
             glGraphics?.Width ?? EngineHost.ScreenWidth, glGraphics?.Height ?? EngineHost.ScreenHeight,
             glGraphics?.GlSampleCount ?? 0, glGraphics?.GlRequestedSampleCount ?? 0);
+        double playStartedAt = -1.0;
+        MethodInfo playCurrentMapGetter = assembly.GetType("Verse.Find")
+            ?.GetProperty("CurrentMap", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetMethod;
+        MethodInfo playLongEventWaitGetter = assembly.GetType("Verse.LongEventHandler")
+            ?.GetProperty("ShouldWaitForEvent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?.GetMethod;
         for (int frame = 0; frame < frames && EngineHost.Running; frame++)
         {
             long frameStarted = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1739,6 +1744,60 @@ public static class Program
             if (recordingGraphics is null)
             {
                 glGraphics?.EndGpuFrameTiming();
+            }
+
+            bool playReady = string.Equals(currentScene, "Play", StringComparison.Ordinal);
+            if (playReady)
+            {
+                try
+                {
+                    if (playCurrentMapGetter is not null && playCurrentMapGetter.Invoke(null, null) is null)
+                    {
+                        playReady = false;
+                    }
+
+                    if (playReady && playLongEventWaitGetter is not null && playLongEventWaitGetter.Invoke(null, null) is true)
+                    {
+                        playReady = false;
+                    }
+                }
+                catch
+                {
+                    playReady = false;
+                }
+            }
+
+            if (playReady)
+            {
+                if (playStartedAt < 0.0)
+                {
+                    playStartedAt = nowD;
+                }
+
+                if (paths.StopAfterPlaySeconds > 0 && nowD - playStartedAt >= paths.StopAfterPlaySeconds)
+                {
+                    if (!string.IsNullOrWhiteSpace(paths.ScreenshotPath))
+                    {
+                        try
+                        {
+                            if (graphics is GlGraphics inlineGraphics)
+                            {
+                                inlineGraphics.CaptureScreenshot(paths.ScreenshotPath);
+                            }
+                            else if (graphics is RecordingGraphics recordedGraphics)
+                            {
+                                recordedGraphics.CaptureScreenshot(paths.ScreenshotPath);
+                            }
+                        }
+                        catch (Exception exception)
+                        {
+                            EngineHost.Log.Exception(exception);
+                        }
+                    }
+
+                    Console.WriteLine($"[bench] stop-after-play reached at {nowD - playStartedAt:F2}s");
+                    break;
+                }
             }
 
             graphics.Present();

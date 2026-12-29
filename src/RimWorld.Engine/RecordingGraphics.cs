@@ -101,6 +101,18 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
                         Readback?.TrySetException(exception);
                     }
                     break;
+                case 10:
+                    try
+                    {
+                        inner.CaptureScreenshot(Text);
+                        BlitCompletion?.TrySetResult(true);
+                    }
+                    catch (Exception exception)
+                    {
+                        BlitCompletion?.TrySetException(exception);
+                        throw;
+                    }
+                    break;
             }
         }
     }
@@ -449,6 +461,22 @@ public sealed class RecordingGraphics : IGraphics, IDisposable
         {
             writeBundle.Meshes = EngineMeshQueue.Drain();
         }
+    }
+
+    public bool CaptureScreenshot(string path)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (bundleGate)
+        {
+            RenderCommand command = writeBundle.RentCommand();
+            command.Kind = 10;
+            command.Text = path;
+            command.BlitCompletion = completion;
+            writeBundle.Commands.Add(command);
+        }
+
+        FlushPending();
+        return completion.Task.GetAwaiter().GetResult();
     }
 
     public void Present()

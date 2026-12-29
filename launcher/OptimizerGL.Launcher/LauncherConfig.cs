@@ -30,12 +30,43 @@ public sealed class LauncherConfig
     public bool MeshContentHash { get; set; } = true;
     public string MeshBufferMode { get; set; } = "subdata";
     public bool RenderThread { get; set; } = true;
+    public bool TerrainBake { get; set; } = true;
+    public bool LightOverlayBake { get; set; } = true;
+    public bool BakeTiles { get; set; } = true;
+    public bool WorldBatch { get; set; } = true;
+    public bool TerrainCellCulling { get; set; } = true;
+    public bool PlantQuadOnly { get; set; } = true;
+    public bool ShadowOrder { get; set; } = true;
+    public bool SkipClouds { get; set; } = true;
+    public bool SkipStars { get; set; } = true;
+    public bool DeferSkybox { get; set; } = true;
+    public bool WorldCull { get; set; } = true;
+    public bool WorldShaderFast { get; set; } = true;
+    public bool WorldShaderSpecialized { get; set; } = true;
+    public bool MapShaderSpecialization { get; set; } = true;
+    public bool FogBake { get; set; }
+    public bool BakeTileLegacyBlend { get; set; }
+    public int BakeTileSize { get; set; } = 512;
+    public int BakeTileWorld { get; set; } = 51;
+    public string BakeTileMips { get; set; } = "before";
+    public string WorldCullFront { get; set; } = "cw";
+    public bool ShaderCache { get; set; } = true;
+    public bool DdsTextures { get; set; } = true;
+    public bool TextLayoutCache { get; set; } = true;
+    public bool GenericTextureCompression { get; set; }
+    public bool MultisampleRasterization { get; set; }
+    public bool Anisotropy { get; set; } = true;
 
     public void NormalizeOptimizations()
     {
         if (!AtlasCompression)
         {
             Bc7AtlasEncode = false;
+        }
+
+        if (BakeTiles && !TerrainBake && !LightOverlayBake)
+        {
+            BakeTiles = false;
         }
 
         if (JobWorkers is 1 or 2 or 4 or 8)
@@ -61,6 +92,15 @@ public sealed class LauncherConfig
         {
             MeshBufferMode = "subdata";
         }
+
+        BakeTileSize = Math.Clamp(BakeTileSize, 128, 2048);
+        BakeTileWorld = Math.Clamp(BakeTileWorld, 8, 256);
+        if (BakeTileMips is not ("before" or "off" or "after"))
+        {
+            BakeTileMips = "before";
+        }
+
+        WorldCullFront = string.Equals(WorldCullFront, "ccw", StringComparison.OrdinalIgnoreCase) ? "ccw" : "cw";
     }
 
     public Dictionary<string, string> OptimizationEnvironment()
@@ -81,7 +121,39 @@ public sealed class LauncherConfig
             ["RIMWORLD_OPENGL_SHADER_FAMILY_MAP"] = ShaderFamilyMap ? "on" : "off",
             ["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] = MeshContentHash ? "on" : "off",
             ["RIMWORLD_OPENGL_MESH_BUFFER_MODE"] = MeshBufferMode,
-            ["RIMWORLD_OPENGL_RENDER_THREAD"] = RenderThread ? "1" : "0"
+            ["RIMWORLD_OPENGL_RENDER_THREAD"] = RenderThread ? "1" : "0",
+            ["RIMWORLD_OPENGL_BAKE_TERRAIN"] = TerrainBake ? "on" : "off",
+            ["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] = LightOverlayBake ? "on" : "off",
+            ["RIMWORLD_OPENGL_BAKE_TILES"] = BakeTiles ? "on" : "off",
+            ["RIMWORLD_OPENGL_BATCH_WORLD"] = WorldBatch ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_CELL_CULLING"] = TerrainCellCulling ? "1" : "0",
+            ["RIMWORLD_OPENGL_PLANT_QUAD_ONLY"] = PlantQuadOnly ? "1" : "0",
+            ["RIMWORLD_OPENGL_SHADOW_ORDER"] = ShadowOrder ? "on" : "off",
+            ["RIMWORLD_OPENGL_SKIP_CLOUDS"] = SkipClouds ? "on" : "off",
+            ["RIMWORLD_OPENGL_SKIP_STARS"] = SkipStars ? "1" : "0",
+            ["RIMWORLD_OPENGL_DEFER_SKYBOX"] = DeferSkybox ? "on" : "off",
+            ["RIMWORLD_OPENGL_WORLD_CULL"] = WorldCull ? "on" : "off",
+            ["RIMWORLD_OPENGL_WORLD_SHADER_FAST"] = WorldShaderFast ? "on" : "off",
+            ["RIMWORLD_OPENGL_WORLD_SHADER_SPECIALIZED"] = WorldShaderSpecialized ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_MODE21_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_MODE25_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_MODE26_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_MODE29_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_TERRAIN_MODE32_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_CUTOUTPLANT_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_CUTOUTPLANT_NOFALL_SHADER"] = MapShaderSpecialization ? "on" : "off",
+            ["RIMWORLD_OPENGL_BAKE_FOG"] = FogBake ? "on" : "off",
+            ["RIMWORLD_OPENGL_BAKE_TILE_BLEND"] = BakeTileLegacyBlend ? "legacy" : "off",
+            ["RIMWORLD_OPENGL_BAKE_TILE_SIZE"] = BakeTileSize.ToString(),
+            ["RIMWORLD_OPENGL_BAKE_TILE_WORLD"] = BakeTileWorld.ToString(),
+            ["RIMWORLD_OPENGL_BAKE_TILE_MIPS"] = BakeTileMips,
+            ["RIMWORLD_OPENGL_WORLD_CULL_FRONT"] = WorldCullFront,
+            ["RIMWORLD_OPENGL_SHADER_CACHE"] = ShaderCache ? "on" : "off",
+            ["RIMWORLD_OPENGL_DDS_TEXTURES"] = DdsTextures ? "on" : "off",
+            ["RIMWORLD_OPENGL_TEXT_LAYOUT_CACHE"] = TextLayoutCache ? "on" : "off",
+            ["RIMWORLD_OPENGL_ENABLE_GENERIC_TEXTURE_COMPRESSION"] = GenericTextureCompression ? "1" : "0",
+            ["RIMWORLD_OPENGL_ENABLE_MULTISAMPLE_RASTERIZATION"] = MultisampleRasterization ? "1" : "0",
+            ["RIMWORLD_OPENGL_DISABLE_ANISOTROPY"] = Anisotropy ? "0" : "1"
         };
     }
 

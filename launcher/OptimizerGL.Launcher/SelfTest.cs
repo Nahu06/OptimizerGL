@@ -206,11 +206,112 @@ public static class SelfTest
             var optConfig = new LauncherConfig { AtlasCompression = false, Bc7AtlasEncode = true, AsyncJobs = true, JobWorkers = 3, MeshBufferMode = "bogus" };
             optConfig.NormalizeOptimizations();
             Check("opt compression off clears bc7", !optConfig.AtlasCompression && !optConfig.Bc7AtlasEncode && optConfig.JobWorkers == 4 && optConfig.MeshBufferMode == "subdata");
+            var optBakeConfig = new LauncherConfig { BakeTiles = true, TerrainBake = false, LightOverlayBake = false };
+            optBakeConfig.NormalizeOptimizations();
+            Check("opt bake tiles dependency", !optBakeConfig.BakeTiles);
             Dictionary<string, string> optEnv = optConfig.OptimizationEnvironment();
             Check("opt env mapping", optEnv.TryGetValue("RIMWORLD_OPENGL_ASYNC_JOBS", out string asyncEnv) && asyncEnv == "on"
                 && optEnv["RIMWORLD_OPENGL_JOB_WORKERS"] == "4"
                 && optEnv["RIMWORLD_OPENGL_RENDER_THREAD"] == "1"
-                && optEnv["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] == "on");
+                && optEnv["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TERRAIN"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILES"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BATCH_WORLD"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_CELL_CULLING"] == "1"
+                && optEnv["RIMWORLD_OPENGL_PLANT_QUAD_ONLY"] == "1"
+                && optEnv["RIMWORLD_OPENGL_SHADOW_ORDER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_SKIP_CLOUDS"] == "on"
+                && optEnv["RIMWORLD_OPENGL_SKIP_STARS"] == "1"
+                && optEnv["RIMWORLD_OPENGL_DEFER_SKYBOX"] == "on"
+                && optEnv["RIMWORLD_OPENGL_WORLD_CULL"] == "on"
+                && optEnv["RIMWORLD_OPENGL_WORLD_SHADER_FAST"] == "on"
+                && optEnv["RIMWORLD_OPENGL_WORLD_SHADER_SPECIALIZED"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_MODE21_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_MODE25_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_MODE26_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_MODE29_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_MODE32_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_CUTOUTPLANT_SHADER"] == "on"
+                && optEnv["RIMWORLD_OPENGL_CUTOUTPLANT_NOFALL_SHADER"] == "on");
+            var optOffConfig = new LauncherConfig
+            {
+                TerrainBake = false,
+                LightOverlayBake = false,
+                BakeTiles = false,
+                WorldBatch = false,
+                TerrainCellCulling = false,
+                PlantQuadOnly = false,
+                ShadowOrder = false,
+                SkipClouds = false,
+                SkipStars = false,
+                DeferSkybox = false,
+                WorldCull = false,
+                WorldShaderFast = false,
+                WorldShaderSpecialized = false,
+                MapShaderSpecialization = false
+            };
+            Dictionary<string, string> optOffEnv = optOffConfig.OptimizationEnvironment();
+            Check("opt engine off mapping", optOffEnv["RIMWORLD_OPENGL_BAKE_TERRAIN"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_BAKE_TILES"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_BATCH_WORLD"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_CELL_CULLING"] == "0"
+                && optOffEnv["RIMWORLD_OPENGL_PLANT_QUAD_ONLY"] == "0"
+                && optOffEnv["RIMWORLD_OPENGL_SHADOW_ORDER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_SKIP_CLOUDS"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_SKIP_STARS"] == "0"
+                && optOffEnv["RIMWORLD_OPENGL_DEFER_SKYBOX"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_WORLD_CULL"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_WORLD_SHADER_FAST"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_WORLD_SHADER_SPECIALIZED"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_MODE21_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_MODE25_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_MODE26_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_MODE29_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_TERRAIN_MODE32_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_CUTOUTPLANT_SHADER"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_CUTOUTPLANT_NOFALL_SHADER"] == "off");
+            Check("opt quality defaults mapping", optEnv["RIMWORLD_OPENGL_BAKE_FOG"] == "off"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILE_BLEND"] == "off"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILE_SIZE"] == "512"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILE_WORLD"] == "51"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILE_MIPS"] == "before"
+                && optEnv["RIMWORLD_OPENGL_WORLD_CULL_FRONT"] == "cw"
+                && optEnv["RIMWORLD_OPENGL_SHADER_CACHE"] == "on"
+                && optEnv["RIMWORLD_OPENGL_DDS_TEXTURES"] == "on"
+                && optEnv["RIMWORLD_OPENGL_TEXT_LAYOUT_CACHE"] == "on"
+                && optEnv["RIMWORLD_OPENGL_ENABLE_GENERIC_TEXTURE_COMPRESSION"] == "0"
+                && optEnv["RIMWORLD_OPENGL_ENABLE_MULTISAMPLE_RASTERIZATION"] == "0"
+                && optEnv["RIMWORLD_OPENGL_DISABLE_ANISOTROPY"] == "0");
+            var optQualityConfig = new LauncherConfig
+            {
+                FogBake = true,
+                BakeTileLegacyBlend = true,
+                BakeTileSize = 9999,
+                BakeTileWorld = 1,
+                BakeTileMips = "bogus",
+                WorldCullFront = "bogus",
+                ShaderCache = false,
+                DdsTextures = false,
+                TextLayoutCache = false,
+                GenericTextureCompression = true,
+                MultisampleRasterization = true,
+                Anisotropy = false
+            };
+            Dictionary<string, string> optQualityEnv = optQualityConfig.OptimizationEnvironment();
+            Check("opt quality inverted mapping", optQualityEnv["RIMWORLD_OPENGL_BAKE_FOG"] == "on"
+                && optQualityEnv["RIMWORLD_OPENGL_BAKE_TILE_BLEND"] == "legacy"
+                && optQualityEnv["RIMWORLD_OPENGL_BAKE_TILE_SIZE"] == "2048"
+                && optQualityEnv["RIMWORLD_OPENGL_BAKE_TILE_WORLD"] == "8"
+                && optQualityEnv["RIMWORLD_OPENGL_BAKE_TILE_MIPS"] == "before"
+                && optQualityEnv["RIMWORLD_OPENGL_WORLD_CULL_FRONT"] == "cw"
+                && optQualityEnv["RIMWORLD_OPENGL_SHADER_CACHE"] == "off"
+                && optQualityEnv["RIMWORLD_OPENGL_DDS_TEXTURES"] == "off"
+                && optQualityEnv["RIMWORLD_OPENGL_TEXT_LAYOUT_CACHE"] == "off"
+                && optQualityEnv["RIMWORLD_OPENGL_ENABLE_GENERIC_TEXTURE_COMPRESSION"] == "1"
+                && optQualityEnv["RIMWORLD_OPENGL_ENABLE_MULTISAMPLE_RASTERIZATION"] == "1"
+                && optQualityEnv["RIMWORLD_OPENGL_DISABLE_ANISOTROPY"] == "1");
             if (LauncherPaths.FindEngineDll() is not null)
             {
                 LaunchCommand command = EngineLauncher.BuildCommand(LauncherPaths.Root, "/tmp/RimWorld", LauncherPaths.AssetsDir, LauncherPaths.DataDir);
