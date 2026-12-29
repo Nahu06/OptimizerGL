@@ -444,6 +444,21 @@ public sealed partial class GlGraphics
         return (long)(uint)item.MeshId;
     }
 
+    private static bool IsPlantBatchCrossable(MeshDrawItem item, int renderQueue)
+    {
+        return item.TerrainMode is 21 or 22 or 23 or 35
+            && item.CameraPass == 2
+            && item.RenderQueue == renderQueue
+            && item.RenderTargetTextureId < 0
+            && item.Glow == 0
+            && item.InstanceCount == 0
+            && item.Additive == 0
+            && ResolveBlendMode(item) == 0
+            && item.DepthTest
+            && item.DepthWrite
+            && item.CullMode == MeshDrawItem.CullBack;
+    }
+
     private static bool SamePlantBatchMatrix(in MeshMatrix4 left, in MeshMatrix4 right)
     {
         return left.M00 == right.M00 && left.M01 == right.M01 && left.M02 == right.M02 && left.M03 == right.M03
@@ -793,23 +808,38 @@ public sealed partial class GlGraphics
             int segmentStart = index;
             MeshMatrix4 viewProj = item.ViewProjValue;
             MeshMatrix4 worldToCamera = item.WorldToCameraValue;
+            int renderQueue = item.RenderQueue;
+            bool canCross = item.DepthWrite;
             int segmentEnd = index + 1;
+            int lastCandidateEnd = segmentEnd;
+            bool crossedPending = false;
             while (segmentEnd < items.Count)
             {
                 MeshDrawItem next = items[segmentEnd];
-                if (!IsPlantBatchCandidate(next)
-                    || !SamePlantBatchMatrix(next.ViewProjValue, viewProj)
-                    || !SamePlantBatchMatrix(next.WorldToCameraValue, worldToCamera))
+                if (IsPlantBatchCandidate(next)
+                    && SamePlantBatchMatrix(next.ViewProjValue, viewProj)
+                    && SamePlantBatchMatrix(next.WorldToCameraValue, worldToCamera)
+                    && (!crossedPending || next.DepthWrite))
                 {
-                    break;
+                    segmentEnd++;
+                    lastCandidateEnd = segmentEnd;
+                    crossedPending = false;
+                    continue;
                 }
 
-                segmentEnd++;
+                if (canCross && IsPlantBatchCrossable(next, renderQueue))
+                {
+                    segmentEnd++;
+                    crossedPending = true;
+                    continue;
+                }
+
+                break;
             }
 
             plantBatchLastSegments++;
-            ProcessPlantBatchSegment(items, segmentStart, segmentEnd);
-            index = segmentEnd;
+            ProcessPlantBatchSegment(items, segmentStart, lastCandidateEnd);
+            index = lastCandidateEnd;
         }
 
         if (plantBatchReleased.Count > 0)
