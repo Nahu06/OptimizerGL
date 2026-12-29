@@ -71,6 +71,7 @@ public sealed partial class MainWindow : Window
     private ComboBox optJobWorkersBox;
     private CheckBox optPlantBatchingBox;
     private CheckBox optCutoutBatchingBox;
+    private CheckBox optTerrainBatchingBox;
     private CheckBox optPlantAlpha0Box;
     private CheckBox optStarsDiscardBox;
     private CheckBox optStarsMipBox;
@@ -177,6 +178,7 @@ public sealed partial class MainWindow : Window
             optJobWorkersBox.SelectedItem = config.JobWorkers.ToString();
             optPlantBatchingBox.IsChecked = config.PlantBatching;
             optCutoutBatchingBox.IsChecked = config.CutoutBatching;
+            optTerrainBatchingBox.IsChecked = config.TerrainBatching;
             optPlantAlpha0Box.IsChecked = config.PlantAlpha0;
             optStarsDiscardBox.IsChecked = config.StarsAlphaDiscard;
             optStarsMipBox.IsChecked = config.StarsMip;

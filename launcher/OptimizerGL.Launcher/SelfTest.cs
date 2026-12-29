@@ -225,6 +225,7 @@ public static class SelfTest
                 && optEnv["RIMWORLD_OPENGL_SKIP_STARS"] == "1"
                 && optEnv["RIMWORLD_OPENGL_DEFER_SKYBOX"] == "on"
                 && optEnv["RIMWORLD_OPENGL_BATCH_CUTOUTS"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BATCH_TERRAIN"] == "on"
                 && optEnv["RIMWORLD_OPENGL_WORLD_CULL"] == "on"
                 && optEnv["RIMWORLD_OPENGL_WORLD_SHADER_FAST"] == "on"
                 && optEnv["RIMWORLD_OPENGL_WORLD_SHADER_SPECIALIZED"] == "on"
@@ -248,6 +249,7 @@ public static class SelfTest
                 SkipStars = false,
                 DeferSkybox = false,
                 CutoutBatching = false,
+                TerrainBatching = false,
                 WorldCull = false,
                 WorldShaderFast = false,
                 WorldShaderSpecialized = false,
@@ -265,6 +267,7 @@ public static class SelfTest
                 && optOffEnv["RIMWORLD_OPENGL_SKIP_STARS"] == "0"
                 && optOffEnv["RIMWORLD_OPENGL_DEFER_SKYBOX"] == "off"
                 && optOffEnv["RIMWORLD_OPENGL_BATCH_CUTOUTS"] == "off"
+                && optOffEnv["RIMWORLD_OPENGL_BATCH_TERRAIN"] == "off"
                 && optOffEnv["RIMWORLD_OPENGL_WORLD_CULL"] == "off"
                 && optOffEnv["RIMWORLD_OPENGL_WORLD_SHADER_FAST"] == "off"
                 && optOffEnv["RIMWORLD_OPENGL_WORLD_SHADER_SPECIALIZED"] == "off"

@@ -22,6 +22,7 @@ public sealed class LauncherConfig
     public int JobWorkers { get; set; } = 2;
     public bool PlantBatching { get; set; }
     public bool CutoutBatching { get; set; } = true;
+    public bool TerrainBatching { get; set; } = true;
     public bool PlantAlpha0 { get; set; }
     public bool StarsAlphaDiscard { get; set; }
     public bool StarsMip { get; set; }
@@ -114,6 +115,7 @@ public sealed class LauncherConfig
             ["RIMWORLD_OPENGL_GPU_ATLAS"] = GpuAtlasBlits ? "on" : "off",
             ["RIMWORLD_OPENGL_BATCH_PLANTS"] = PlantBatching ? "on" : "off",
             ["RIMWORLD_OPENGL_BATCH_CUTOUTS"] = CutoutBatching ? "on" : "off",
+            ["RIMWORLD_OPENGL_BATCH_TERRAIN"] = TerrainBatching ? "on" : "off",
             ["RIMWORLD_OPENGL_PLANT_ALPHA0"] = PlantAlpha0 ? "on" : "off",
             ["RIMWORLD_OPENGL_STARS_ALPHA_DISCARD"] = StarsAlphaDiscard ? "on" : "off",
             ["RIMWORLD_OPENGL_STARS_MIP"] = StarsMip ? "on" : "off",

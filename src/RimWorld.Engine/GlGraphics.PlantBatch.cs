@@ -14,6 +14,8 @@ public sealed partial class GlGraphics
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BATCH_PLANTS"), "off", StringComparison.OrdinalIgnoreCase);
     private static readonly bool CutoutBatchEnabled = !string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BATCH_CUTOUTS"), "off", StringComparison.OrdinalIgnoreCase);
+    private static readonly bool TerrainBatchEnabled = !string.Equals(
+        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BATCH_TERRAIN"), "off", StringComparison.OrdinalIgnoreCase);
 
     private readonly struct PlantBatchKey : IEquatable<PlantBatchKey>
     {
@@ -339,9 +341,11 @@ public sealed partial class GlGraphics
     {
         bool isPlant = item.TerrainMode == 35;
         bool isCutout = item.TerrainMode is 21 or 22 or 23;
-        if ((!isPlant && !isCutout)
+        bool isTerrain = item.TerrainMode is 20 or 26;
+        if ((!isPlant && !isCutout && !isTerrain)
             || (isPlant && !PlantBatchEnabled)
             || (isCutout && !CutoutBatchEnabled)
+            || (isTerrain && !TerrainBatchEnabled)
             || item.CameraPass != 2
             || item.RenderTargetTextureId >= 0
             || item.Glow != 0
@@ -372,6 +376,15 @@ public sealed partial class GlGraphics
                 }
             }
             else if (specializedCutoutPlantNoFallProgram is null)
+            {
+                return false;
+            }
+        }
+        else if (isTerrain)
+        {
+            if (!IsIdentityModel(item)
+                || item.MaskTexId >= 0
+                || item.SecondaryTexId >= 0)
             {
                 return false;
             }
@@ -774,7 +787,7 @@ public sealed partial class GlGraphics
 
     private void ApplyPlantBatch(List<MeshDrawItem> items)
     {
-        if ((!PlantBatchEnabled && !CutoutBatchEnabled)
+        if ((!PlantBatchEnabled && !CutoutBatchEnabled && !TerrainBatchEnabled)
             || items.Count < 2)
         {
             return;
