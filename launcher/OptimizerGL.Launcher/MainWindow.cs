@@ -76,7 +76,6 @@ public sealed partial class MainWindow : Window
     private CheckBox optTerrainEarlyBox;
     private CheckBox optAdditiveAlphaBox;
     private CheckBox optShaderFamilyBox;
-    private CheckBox optMeshContentHashBox;
     private ComboBox optMeshBufferModeBox;
     private CheckBox optRenderThreadBox;
     private CheckBox optTerrainBakeBox;
@@ -182,7 +181,6 @@ public sealed partial class MainWindow : Window
             optTerrainEarlyBox.IsChecked = config.TerrainLandEarly;
             optAdditiveAlphaBox.IsChecked = config.AdditiveAlpha;
             optShaderFamilyBox.IsChecked = config.ShaderFamilyMap;
-            optMeshContentHashBox.IsChecked = config.MeshContentHash;
             optMeshBufferModeBox.SelectedItem = config.MeshBufferMode;
             optRenderThreadBox.IsChecked = config.RenderThread;
             optTerrainBakeBox.IsChecked = config.TerrainBake;

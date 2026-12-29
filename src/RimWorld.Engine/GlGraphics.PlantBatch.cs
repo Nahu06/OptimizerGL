@@ -299,6 +299,7 @@ public sealed partial class GlGraphics
             || item.Glow != 0
             || item.InstanceCount != 0
             || item.Additive != 0
+            || ResolveBlendMode(item) != 0
             || !item.DepthTest
             || item.CullMode != MeshDrawItem.CullBack
             || !item.FlipTextureST
@@ -348,31 +349,6 @@ public sealed partial class GlGraphics
         }
 
         return (long)(uint)item.MeshId;
-    }
-
-    private static bool IsPlantBatchCrossable(MeshDrawItem item, int cameraPass, int renderQueue)
-    {
-        if (item.CameraPass != cameraPass
-            || item.RenderQueue != renderQueue
-            || item.RenderTargetTextureId >= 0
-            || item.Glow != 0
-            || item.InstanceCount != 0
-            || !item.DepthTest
-            || item.CullMode != MeshDrawItem.CullBack
-            || !item.FlipTextureST
-            || item.TextureWrapOverrides is not null
-            || !string.IsNullOrEmpty(item.KeywordVariant)
-            || ResolveBlendMode(item) != 0)
-        {
-            return false;
-        }
-
-        bool opaqueCutout = item.DepthWrite && item.TerrainMode is 21 or 22 or 23;
-        bool transparentDecal = !item.DepthWrite
-            && item.TerrainMode == 25
-            && !string.IsNullOrEmpty(item.TextureName)
-            && item.TextureName.StartsWith("TextureAtlas_", StringComparison.Ordinal);
-        return opaqueCutout || transparentDecal;
     }
 
     private static bool SamePlantBatchMatrix(in MeshMatrix4 left, in MeshMatrix4 right)
@@ -566,7 +542,11 @@ public sealed partial class GlGraphics
                 PlantBatchGroup group = plantBatchGroups[groupIndex];
                 if (group.Merged)
                 {
-                    if (!ReferenceEquals(item, group.Items[0]))
+                    if (ReferenceEquals(item, group.Items[0]))
+                    {
+                        plantBatchRebuild.Add(group.Batch);
+                    }
+                    else
                     {
                         plantBatchReleased.Add(item);
                     }
@@ -576,15 +556,6 @@ public sealed partial class GlGraphics
             }
 
             plantBatchRebuild.Add(item);
-        }
-
-        for (int g = 0; g < groupCount; g++)
-        {
-            PlantBatchGroup group = plantBatchGroups[g];
-            if (group.Merged)
-            {
-                plantBatchRebuild.Add(group.Batch);
-            }
         }
     }
 
@@ -625,31 +596,18 @@ public sealed partial class GlGraphics
             int segmentStart = index;
             MeshMatrix4 viewProj = item.ViewProjValue;
             MeshMatrix4 worldToCamera = item.WorldToCameraValue;
-            int cameraPass = item.CameraPass;
-            int renderQueue = item.RenderQueue;
             int segmentEnd = index + 1;
             while (segmentEnd < items.Count)
             {
                 MeshDrawItem next = items[segmentEnd];
-                if (IsPlantBatchCandidate(next))
+                if (!IsPlantBatchCandidate(next)
+                    || !SamePlantBatchMatrix(next.ViewProjValue, viewProj)
+                    || !SamePlantBatchMatrix(next.WorldToCameraValue, worldToCamera))
                 {
-                    if (!SamePlantBatchMatrix(next.ViewProjValue, viewProj)
-                        || !SamePlantBatchMatrix(next.WorldToCameraValue, worldToCamera))
-                    {
-                        break;
-                    }
-
-                    segmentEnd++;
-                    continue;
+                    break;
                 }
 
-                if (IsPlantBatchCrossable(next, cameraPass, renderQueue))
-                {
-                    segmentEnd++;
-                    continue;
-                }
-
-                break;
+                segmentEnd++;
             }
 
             plantBatchLastSegments++;

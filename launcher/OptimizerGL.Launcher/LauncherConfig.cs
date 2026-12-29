@@ -20,17 +20,16 @@ public sealed class LauncherConfig
     public bool GpuAtlasBlits { get; set; } = true;
     public bool AsyncJobs { get; set; }
     public int JobWorkers { get; set; } = 2;
-    public bool PlantBatching { get; set; } = true;
+    public bool PlantBatching { get; set; }
     public bool PlantAlpha0 { get; set; }
     public bool StarsAlphaDiscard { get; set; }
     public bool StarsMip { get; set; }
     public bool TerrainLandEarly { get; set; }
     public bool AdditiveAlpha { get; set; }
     public bool ShaderFamilyMap { get; set; }
-    public bool MeshContentHash { get; set; } = true;
     public string MeshBufferMode { get; set; } = "subdata";
     public bool RenderThread { get; set; } = true;
-    public bool TerrainBake { get; set; } = true;
+    public bool TerrainBake { get; set; }
     public bool LightOverlayBake { get; set; } = true;
     public bool BakeTiles { get; set; } = true;
     public bool WorldBatch { get; set; } = true;
@@ -119,7 +118,6 @@ public sealed class LauncherConfig
             ["RIMWORLD_OPENGL_TERRAIN_LAND_EARLY"] = TerrainLandEarly ? "on" : "off",
             ["RIMWORLD_OPENGL_ADDITIVE_ALPHA"] = AdditiveAlpha ? "on" : "off",
             ["RIMWORLD_OPENGL_SHADER_FAMILY_MAP"] = ShaderFamilyMap ? "on" : "off",
-            ["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] = MeshContentHash ? "on" : "off",
             ["RIMWORLD_OPENGL_MESH_BUFFER_MODE"] = MeshBufferMode,
             ["RIMWORLD_OPENGL_RENDER_THREAD"] = RenderThread ? "1" : "0",
             ["RIMWORLD_OPENGL_BAKE_TERRAIN"] = TerrainBake ? "on" : "off",

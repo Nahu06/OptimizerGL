@@ -80,10 +80,9 @@ public sealed partial class MainWindow
         optTerrainEarlyBox = MakeCheck("Terreno: salida temprana (experimental)", "Early-out en el shader de terreno/mundo cuando la máscara es opaca.");
         optAdditiveAlphaBox = MakeCheck("Blend aditivo con alpha (experimental)", "Aditivo SrcAlpha en vez de One en el bake de niebla/overlay.");
         optShaderFamilyBox = MakeCheck("Mapa de familias de shaders (experimental)", "Mapea familias nuevas (Mote*, additive, transparent) por registro de ShaderDefs.");
-        optMeshContentHashBox = MakeCheck("Hash de contenido de mallas", "Valida UVs/colores/normales/índices además de MeshVersion. Apagar vuelve a solo versión+longitudes.");
         optMeshBufferModeBox = MakeCombo(new[] { "subdata", "orphan", "bufferdata" });
         optRenderThreadBox = MakeCheck("Hilo de render separado", "Apagar dibuja inline en el hilo principal (diagnóstico).");
-        optTerrainBakeBox = MakeCheck("Bake de terreno", "Hornea el terreno en tiles; apagarlo usa la textura original 1024 sin pérdida de nitidez.");
+        optTerrainBakeBox = MakeCheck("Bake de terreno", "Hornea el terreno en tiles; apagarlo usa la textura original 1024 sin pérdida de nitidez. Por defecto apagado: el tile se ve borroso.");
         optLightOverlayBakeBox = MakeCheck("Bake de light overlay", "Hornea la iluminación por secciones en un render target.");
         optBakeTilesBox = MakeCheck("Bake por tiles", "Usa tiles de 512 px en vez del bake legacy por grupo.");
         optWorldBatchBox = MakeCheck("Batching de mundo", "Agrupa draws del mapa del mundo/planeta.");
@@ -135,10 +134,9 @@ public sealed partial class MainWindow
         card.Children.Add(OptRow("Terreno temprano (experimental)", "Corta el cálculo del shader de terreno/mundo cuando la máscara ya es opaca.", optTerrainEarlyBox));
         card.Children.Add(OptRow("Blend aditivo con alpha (experimental)", "Suma con peso alpha en vez de suma pura en brillos y overlays.", optAdditiveAlphaBox));
         card.Children.Add(OptRow("Familias de shaders (experimental)", "Clasifica shaders nuevos (motes, aditivos, transparentes) usando el registro de ShaderDefs.", optShaderFamilyBox));
-        card.Children.Add(OptRow("Hash de contenido de mallas", "Detecta cambios de UVs, colores, normales e índices aunque el juego no actualice la versión de la malla.", optMeshContentHashBox));
         card.Children.Add(OptRow("Modo de upload de buffers de malla", "Estrategia al re-subir buffers que cambian de tamaño: subdata (actual), orphan o bufferdata (a medir).", optMeshBufferModeBox));
         card.Children.Add(OptRow("Hilo de render", "Dibuja en un hilo separado del de lógica (como Unity). Apagarlo es modo diagnóstico inline.", optRenderThreadBox));
-        card.Children.Add(OptRow("Bake de terreno", "Hornea el terreno en tiles para reducir draws. Apagarlo mantiene la textura original 1024 y la nitidez del suelo.", optTerrainBakeBox));
+        card.Children.Add(OptRow("Bake de terreno", "Hornea el terreno en tiles para reducir draws. Apagarlo mantiene la textura original 1024 y la nitidez del suelo. Por defecto apagado por borroso.", optTerrainBakeBox));
         card.Children.Add(OptRow("Bake de light overlay", "Hornea la iluminación por secciones en un render target para reducir draws.", optLightOverlayBakeBox));
         card.Children.Add(OptRow("Bake por tiles", "Divide el bake de terreno/light overlay en tiles de 512 px. Requiere algún bake activo.", optBakeTilesBox));
         card.Children.Add(OptRow("Tamaño de tile de bake (px)", "Resolución de cada tile de bake. Subir mejora la nitidez; cuesta VRAM y tiempo de horneado.", optBakeTileSizeBox));
@@ -236,7 +234,6 @@ public sealed partial class MainWindow
             config.TerrainLandEarly = optTerrainEarlyBox.IsChecked == true;
             config.AdditiveAlpha = optAdditiveAlphaBox.IsChecked == true;
             config.ShaderFamilyMap = optShaderFamilyBox.IsChecked == true;
-            config.MeshContentHash = optMeshContentHashBox.IsChecked == true;
             config.MeshBufferMode = optMeshBufferModeBox.SelectedItem?.ToString() ?? "subdata";
             config.RenderThread = optRenderThreadBox.IsChecked == true;
             config.TerrainBake = optTerrainBakeBox.IsChecked == true;

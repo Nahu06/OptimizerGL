@@ -213,8 +213,8 @@ public static class SelfTest
             Check("opt env mapping", optEnv.TryGetValue("RIMWORLD_OPENGL_ASYNC_JOBS", out string asyncEnv) && asyncEnv == "on"
                 && optEnv["RIMWORLD_OPENGL_JOB_WORKERS"] == "4"
                 && optEnv["RIMWORLD_OPENGL_RENDER_THREAD"] == "1"
-                && optEnv["RIMWORLD_OPENGL_MESH_CONTENT_HASH"] == "on"
-                && optEnv["RIMWORLD_OPENGL_BAKE_TERRAIN"] == "on"
+                && !optEnv.ContainsKey("RIMWORLD_OPENGL_MESH_CONTENT_HASH")
+                && optEnv["RIMWORLD_OPENGL_BAKE_TERRAIN"] == "off"
                 && optEnv["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] == "on"
                 && optEnv["RIMWORLD_OPENGL_BAKE_TILES"] == "on"
                 && optEnv["RIMWORLD_OPENGL_BATCH_WORLD"] == "on"

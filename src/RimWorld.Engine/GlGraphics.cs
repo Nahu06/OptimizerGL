@@ -2049,7 +2049,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         bool found = meshCache.TryGetValue(cacheKey, out var buffers);
         bool terrainCullCandidate = IsTerrainCullCandidate(item);
         bool plantQuadCandidate = !terrainCullCandidate && IsPlantQuadCandidate(item);
-        bool verifyContent = ShouldVerifyMeshContent(item);
         if (found && buffers.Version == item.MeshVersion && buffers.VertexLength == item.Vertices.Length)
         {
             bool indicesValid;
@@ -2067,18 +2066,14 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             }
             if (indicesValid)
             {
-                int cachedVertexCount = item.Vertices.Length / 3;
-                if (!verifyContent || ComputeMeshContentHash(item, cachedVertexCount) == buffers.ContentHash)
+                PerformanceDiagnostics.RecordMeshCache(true, false);
+                if (lastBoundVao != buffers.Vao)
                 {
-                    PerformanceDiagnostics.RecordMeshCache(true, false);
-                    if (lastBoundVao != buffers.Vao)
-                    {
-                        GL.BindVertexArray(buffers.Vao);
-                        lastBoundVao = buffers.Vao;
-                    }
-
-                    return buffers;
+                    GL.BindVertexArray(buffers.Vao);
+                    lastBoundVao = buffers.Vao;
                 }
+
+                return buffers;
             }
         }
 
@@ -2157,7 +2152,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         buffers.OccupancyVersion = TerrainOccupancy.Version;
         buffers.VertexLength = item.Vertices.Length;
         buffers.Version = item.MeshVersion;
-        buffers.ContentHash = verifyContent ? ComputeMeshContentHash(item, vertexCount) : long.MinValue;
         return buffers;
     }
 
