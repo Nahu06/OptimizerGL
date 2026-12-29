@@ -1430,6 +1430,43 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
     }
 
+    private long flickerDiagFlushes;
+    private long flickerDiagLastRegistrations;
+
+    private void LogFlickerDiag(List<MeshDrawItem> items)
+    {
+        flickerDiagFlushes++;
+        if (flickerDiagFlushes % 120 != 0)
+        {
+            return;
+        }
+
+        int terrain = 0;
+        int water = 0;
+        int other = 0;
+        for (int i = 0; i < items.Count; i++)
+        {
+            int mode = items[i].TerrainMode;
+            if (mode is 20 or 26)
+            {
+                terrain++;
+            }
+            else if (mode is 49 or 50 or 52)
+            {
+                water++;
+            }
+            else
+            {
+                other++;
+            }
+        }
+
+        long registrations = System.Threading.Interlocked.Read(ref Engine.TextureRegistrationCount);
+        long delta = registrations - flickerDiagLastRegistrations;
+        flickerDiagLastRegistrations = registrations;
+        Engine.Log.Message($"[diag-flicker] {DateTime.Now:HH:mm:ss} flush={flickerDiagFlushes} items={items.Count} terrain={terrain} water={water} other={other} texRegsDelta={delta}");
+    }
+
     public void FlushMeshes()
     {
         SubmitMeshItems(EngineMeshQueue.Drain());
@@ -1437,6 +1474,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     internal void SubmitMeshItems(List<MeshDrawItem> items)
     {
+        LogFlickerDiag(items);
         FlushUiBatch();
         PlantQuadProfiler.Tick();
         long flushStart = PerformanceDiagnostics.IsEnabled ? Stopwatch.GetTimestamp() : 0;

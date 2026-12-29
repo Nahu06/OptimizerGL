@@ -61,6 +61,7 @@ public static class Engine
     private static readonly object TextureGate = new();
     private static readonly ConcurrentQueue<int> PendingTextureEvictions = new();
     private static readonly ConcurrentDictionary<int, byte> PendingTextureEvictionIds = new();
+    public static long TextureRegistrationCount;
     public static Action<int> TextureCpuDataReleasedCallback;
     public static Action<int> TextureCompressedDataAdoptedCallback;
 
@@ -89,6 +90,7 @@ public static class Engine
 
     public static void RegisterTexture(int id, int width, int height, byte[] rgba, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0, EngineTextureFormat format = EngineTextureFormat.Rgba8, int depthBits = 0)
     {
+        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
@@ -138,6 +140,7 @@ public static class Engine
 
     public static void RegisterRgFloatTexture(int id, int width, int height, byte[] rgba, float[] rgFloat, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0, EngineTextureFormat format = EngineTextureFormat.RgFloat, int depthBits = 0)
     {
+        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
@@ -188,6 +191,7 @@ public static class Engine
 
     public static void RegisterTextureCompressed(int id, int width, int height, byte[] data, int format, int mipLevels, int swizzle, bool repeat = false, bool linear = true, bool mipmapped = true)
     {
+        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         Action<int> adoptedCallback;
         lock (TextureGate)
         {
@@ -240,6 +244,7 @@ public static class Engine
 
     public static void RegisterTextureAlias(int id, int width, int height, int sourceId, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0)
     {
+        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
