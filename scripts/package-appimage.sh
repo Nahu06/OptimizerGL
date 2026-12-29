@@ -33,7 +33,7 @@ if [ ! -f "$ROOT/resources/OptimizerGL.png" ] || [ ! -f "$ROOT/resources/Optimiz
 fi
 
 VERSION="${VERSION:-$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$ROOT/launcher/OptimizerGL.Launcher/OptimizerGL.Launcher.csproj" | head -n 1)}"
-VERSION="${VERSION:-0.4.0}"
+VERSION="${VERSION:-0.5.0}"
 BUILD_ROOT="$ROOT/build/appimage"
 APPDIR="$BUILD_ROOT/OptimizerGL.AppDir"
 OUTDIR="$ROOT/dist"
