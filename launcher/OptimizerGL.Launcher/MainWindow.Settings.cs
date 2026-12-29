@@ -74,6 +74,7 @@ public sealed partial class MainWindow
         optAsyncJobsBox = MakeCheck("Jobs asíncronos (opt-in)", "Corre pathfinding/jobs de grilla en workers. Por defecto el motor va inline.");
         optJobWorkersBox = MakeCombo(new[] { "1", "2", "4", "8" });
         optPlantBatchingBox = MakeCheck("Batching de plantas", "Agrupa plantas CutoutPlant en pocos draws.");
+        optCutoutBatchingBox = MakeCheck("Batching de cutouts opacos", "Agrupa Cutout, CutoutComplex y CutoutSkin opacos en pocos draws, con orden de dibujo preservado.");
         optPlantAlpha0Box = MakeCheck("Plantas alpha0 sin profundidad (experimental)", "Modo alpha0 sin depth-write; puede verse distinto. Por defecto alpha-test con profundidad.");
         optStarsDiscardBox = MakeCheck("Estrellas: descartar alpha ~0 (experimental)", "Descarta píxeles de cielo transparentes en el shader de estrellas.");
         optStarsMipBox = MakeCheck("Estrellas: muestreo con mips (experimental)", "Usa texture() con mips en estrellas en vez de textureLod 0.");
@@ -128,6 +129,7 @@ public sealed partial class MainWindow
         card.Children.Add(OptRow("Jobs asíncronos", "Corre pathfinding y jobs de grilla en hilos secundarios. Por defecto el motor va inline.", optAsyncJobsBox));
         card.Children.Add(OptRow("Workers", "Cantidad de hilos para los jobs asíncronos. Solo aplica con jobs asíncronos activados.", optJobWorkersBox));
         card.Children.Add(OptRow("Batching de plantas", "Dibuja plantas CutoutPlant agrupadas en pocos draws, con orden de profundidad preservado.", optPlantBatchingBox));
+        card.Children.Add(OptRow("Batching de cutouts opacos", "Agrupa estructuras y objetos Cutout/CutoutComplex/CutoutSkin con alpha-test y profundidad en pocos draws, sin cruzar otros items.", optCutoutBatchingBox));
         card.Children.Add(OptRow("Plantas alpha0 (experimental)", "Recorta por alfa sin escribir profundidad. Puede verse distinto; por defecto alpha-test clásico.", optPlantAlpha0Box));
         card.Children.Add(OptRow("Estrellas: descarte alpha (experimental)", "No dibuja píxeles transparentes del cielo estrellado (menos overdraw).", optStarsDiscardBox));
         card.Children.Add(OptRow("Estrellas: mips (experimental)", "Muestrea el cielo con mips en vez de nivel fijo.", optStarsMipBox));
@@ -228,6 +230,7 @@ public sealed partial class MainWindow
                 config.JobWorkers = workers;
             }
             config.PlantBatching = optPlantBatchingBox.IsChecked == true;
+            config.CutoutBatching = optCutoutBatchingBox.IsChecked == true;
             config.PlantAlpha0 = optPlantAlpha0Box.IsChecked == true;
             config.StarsAlphaDiscard = optStarsDiscardBox.IsChecked == true;
             config.StarsMip = optStarsMipBox.IsChecked == true;

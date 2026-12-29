@@ -12,6 +12,8 @@ public sealed partial class GlGraphics
 
     private static readonly bool PlantBatchEnabled = !string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BATCH_PLANTS"), "off", StringComparison.OrdinalIgnoreCase);
+    private static readonly bool CutoutBatchEnabled = !string.Equals(
+        Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_BATCH_CUTOUTS"), "off", StringComparison.OrdinalIgnoreCase);
 
     private readonly struct PlantBatchKey : IEquatable<PlantBatchKey>
     {
@@ -50,6 +52,15 @@ public sealed partial class GlGraphics
         public readonly bool DepthTest;
         public readonly bool DepthWrite;
         public readonly int Ordinal;
+        public readonly int TerrainMode;
+        public readonly float ColorTwoR;
+        public readonly float ColorTwoG;
+        public readonly float ColorTwoB;
+        public readonly float ColorTwoA;
+        public readonly float FinalOpacity;
+        public readonly float SunEnabled;
+        public readonly float SeedX;
+        public readonly float SeedY;
 
         public PlantBatchKey(int textureId, float uvOffsetX, float uvOffsetY, float uvScaleX, float uvScaleY,
             float alphaCutoff, float swayHead, float plantWindSway, float r, float g, float b, float a,
@@ -59,7 +70,9 @@ public sealed partial class GlGraphics
             float fallSourceR, float fallSourceG, float fallSourceB,
             float fallDestinationR, float fallDestinationG, float fallDestinationB,
             float fallRangeX, float fallRangeY,
-            int cameraPass, int renderQueue, bool depthTest, bool depthWrite, int ordinal)
+            int cameraPass, int renderQueue, bool depthTest, bool depthWrite, int ordinal,
+            int terrainMode, float colorTwoR, float colorTwoG, float colorTwoB, float colorTwoA,
+            float finalOpacity, float sunEnabled, float seedX, float seedY)
         {
             TextureId = textureId;
             UvOffsetX = uvOffsetX;
@@ -96,6 +109,15 @@ public sealed partial class GlGraphics
             DepthTest = depthTest;
             DepthWrite = depthWrite;
             Ordinal = ordinal;
+            TerrainMode = terrainMode;
+            ColorTwoR = colorTwoR;
+            ColorTwoG = colorTwoG;
+            ColorTwoB = colorTwoB;
+            ColorTwoA = colorTwoA;
+            FinalOpacity = finalOpacity;
+            SunEnabled = sunEnabled;
+            SeedX = seedX;
+            SeedY = seedY;
         }
 
         public PlantBatchKey WithOrdinal(int ordinal)
@@ -106,7 +128,8 @@ public sealed partial class GlGraphics
                 FallColorSourceR, FallColorSourceG, FallColorSourceB, FallTransitionRangeX, FallTransitionRangeY,
                 FallSourceR, FallSourceG, FallSourceB, FallDestinationR, FallDestinationG, FallDestinationB,
                 FallRangeX, FallRangeY,
-                CameraPass, RenderQueue, DepthTest, DepthWrite, ordinal);
+                CameraPass, RenderQueue, DepthTest, DepthWrite, ordinal,
+                TerrainMode, ColorTwoR, ColorTwoG, ColorTwoB, ColorTwoA, FinalOpacity, SunEnabled, SeedX, SeedY);
         }
 
         public bool Equals(PlantBatchKey other)
@@ -145,7 +168,16 @@ public sealed partial class GlGraphics
                 && RenderQueue == other.RenderQueue
                 && DepthTest == other.DepthTest
                 && DepthWrite == other.DepthWrite
-                && Ordinal == other.Ordinal;
+                && Ordinal == other.Ordinal
+                && TerrainMode == other.TerrainMode
+                && ColorTwoR == other.ColorTwoR
+                && ColorTwoG == other.ColorTwoG
+                && ColorTwoB == other.ColorTwoB
+                && ColorTwoA == other.ColorTwoA
+                && FinalOpacity == other.FinalOpacity
+                && SunEnabled == other.SunEnabled
+                && SeedX == other.SeedX
+                && SeedY == other.SeedY;
         }
 
         public override bool Equals(object obj)
@@ -191,6 +223,15 @@ public sealed partial class GlGraphics
             hash.Add(DepthTest);
             hash.Add(DepthWrite);
             hash.Add(Ordinal);
+            hash.Add(TerrainMode);
+            hash.Add(ColorTwoR);
+            hash.Add(ColorTwoG);
+            hash.Add(ColorTwoB);
+            hash.Add(ColorTwoA);
+            hash.Add(FinalOpacity);
+            hash.Add(SunEnabled);
+            hash.Add(SeedX);
+            hash.Add(SeedY);
             return hash.ToHashCode();
         }
     }
@@ -204,8 +245,9 @@ public sealed partial class GlGraphics
         public readonly bool DepthTest;
         public readonly bool DepthWrite;
         public readonly int Ordinal;
+        public readonly int TerrainMode;
 
-        public PlantBatchSlotKey(int textureId, int fallVariant, int cameraPass, int renderQueue, bool depthTest, bool depthWrite, int ordinal)
+        public PlantBatchSlotKey(int textureId, int fallVariant, int cameraPass, int renderQueue, bool depthTest, bool depthWrite, int ordinal, int terrainMode)
         {
             TextureId = textureId;
             FallVariant = fallVariant;
@@ -214,11 +256,12 @@ public sealed partial class GlGraphics
             DepthTest = depthTest;
             DepthWrite = depthWrite;
             Ordinal = ordinal;
+            TerrainMode = terrainMode;
         }
 
         public PlantBatchSlotKey WithOrdinal(int ordinal)
         {
-            return new PlantBatchSlotKey(TextureId, FallVariant, CameraPass, RenderQueue, DepthTest, DepthWrite, ordinal);
+            return new PlantBatchSlotKey(TextureId, FallVariant, CameraPass, RenderQueue, DepthTest, DepthWrite, ordinal, TerrainMode);
         }
 
         public bool Equals(PlantBatchSlotKey other)
@@ -229,7 +272,8 @@ public sealed partial class GlGraphics
                 && RenderQueue == other.RenderQueue
                 && DepthTest == other.DepthTest
                 && DepthWrite == other.DepthWrite
-                && Ordinal == other.Ordinal;
+                && Ordinal == other.Ordinal
+                && TerrainMode == other.TerrainMode;
         }
 
         public override bool Equals(object obj)
@@ -239,7 +283,7 @@ public sealed partial class GlGraphics
 
         public override int GetHashCode()
         {
-            return HashCode.Combine(TextureId, FallVariant, CameraPass, RenderQueue, DepthTest, DepthWrite, Ordinal);
+            return HashCode.Combine(TextureId, FallVariant, CameraPass, RenderQueue, DepthTest, DepthWrite, Ordinal, TerrainMode);
         }
     }
 
@@ -293,7 +337,11 @@ public sealed partial class GlGraphics
 
     private bool IsPlantBatchCandidate(MeshDrawItem item)
     {
-        if (item.TerrainMode != 35
+        bool isPlant = item.TerrainMode == 35;
+        bool isCutout = item.TerrainMode is 21 or 22 or 23;
+        if ((!isPlant && !isCutout)
+            || (isPlant && !PlantBatchEnabled)
+            || (isCutout && !CutoutBatchEnabled)
             || item.CameraPass != 2
             || item.RenderTargetTextureId >= 0
             || item.Glow != 0
@@ -304,36 +352,81 @@ public sealed partial class GlGraphics
             || item.CullMode != MeshDrawItem.CullBack
             || !item.FlipTextureST
             || item.TextureWrapOverrides is not null
-            || !string.IsNullOrEmpty(item.KeywordVariant)
-            || !IsIdentityModel(item))
+            || !string.IsNullOrEmpty(item.KeywordVariant))
         {
             return false;
         }
 
-        if (item.FallBehaviorEnabled != 0f)
+        if (isPlant)
         {
-            if (!specializedMeshPrograms.ContainsKey(35))
+            if (!IsIdentityModel(item))
+            {
+                return false;
+            }
+
+            if (item.FallBehaviorEnabled != 0f)
+            {
+                if (!specializedMeshPrograms.ContainsKey(35))
+                {
+                    return false;
+                }
+            }
+            else if (specializedCutoutPlantNoFallProgram is null)
             {
                 return false;
             }
         }
-        else if (specializedCutoutPlantNoFallProgram is null)
+        else
         {
-            return false;
+            MeshMatrix4 model = item.ModelMValue;
+            if (!item.DepthWrite
+                || item.MaskTexId >= 0
+                || item.SecondaryTexId >= 0
+                || model.M30 != 0f || model.M31 != 0f || model.M32 != 0f || model.M33 != 1f)
+            {
+                return false;
+            }
         }
 
         if (item.Vertices is null || item.Indices is null
-            || item.Vertices.Length < 12 || item.Indices.Length < 6
+            || item.Vertices.Length == 0 || item.Indices.Length == 0
             || item.Vertices.Length % 3 != 0 || item.Indices.Length % 3 != 0)
         {
             return false;
         }
 
         int vertexCount = item.Vertices.Length / 3;
-        return item.Uvs is not null && item.Uvs.Length == vertexCount * 3
-            && item.Colors is not null && item.Colors.Length == vertexCount * 4
-            && item.Normals is not null && item.Normals.Length == vertexCount * 3
-            && item.Uvs2 is not null && item.Uvs2.Length == vertexCount * 2;
+        if (isPlant)
+        {
+            return item.Vertices.Length >= 12 && item.Indices.Length >= 6
+                && item.Uvs is not null && item.Uvs.Length == vertexCount * 3
+                && item.Colors is not null && item.Colors.Length == vertexCount * 4
+                && item.Normals is not null && item.Normals.Length == vertexCount * 3
+                && item.Uvs2 is not null && item.Uvs2.Length == vertexCount * 2;
+        }
+
+        return HasPackedLength(item.Uvs, vertexCount, 2, 3)
+            && HasPackedLength(item.Colors, vertexCount, 3, 4)
+            && HasPackedLength(item.Normals, vertexCount, 3)
+            && HasPackedLength(item.Uvs2, vertexCount, 2, 3);
+    }
+
+    private static bool HasPackedLength(float[] data, int vertexCount, params int[] components)
+    {
+        if (data is null || data.Length == 0)
+        {
+            return true;
+        }
+
+        for (int i = 0; i < components.Length; i++)
+        {
+            if (data.Length == vertexCount * components[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static long GetMeshCacheKey(MeshDrawItem item)
@@ -371,7 +464,9 @@ public sealed partial class GlGraphics
             item.FallSourceR, item.FallSourceG, item.FallSourceB,
             item.FallDestinationR, item.FallDestinationG, item.FallDestinationB,
             item.FallRangeX, item.FallRangeY,
-            item.CameraPass, item.RenderQueue, item.DepthTest, item.DepthWrite, ordinal);
+            item.CameraPass, item.RenderQueue, item.DepthTest, item.DepthWrite, ordinal,
+            item.TerrainMode, item.ColorTwoR, item.ColorTwoG, item.ColorTwoB, item.ColorTwoA,
+            item.FinalOpacity, item.SunEnabled, item.SeedX, item.SeedY);
     }
 
     private static long HashPlantBatchItem(long signature, MeshDrawItem item)
@@ -382,6 +477,23 @@ public sealed partial class GlGraphics
         signature = (signature ^ item.Indices.Length) * PlantBatchFnvPrime;
         signature = (signature ^ BitConverter.SingleToInt32Bits(item.Vertices[0])) * PlantBatchFnvPrime;
         signature = (signature ^ BitConverter.SingleToInt32Bits(item.Vertices[item.Vertices.Length - 1])) * PlantBatchFnvPrime;
+        MeshMatrix4 m = item.ModelMValue;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M00)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M01)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M02)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M03)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M10)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M11)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M12)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M13)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M20)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M21)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M22)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M23)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M30)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M31)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M32)) * PlantBatchFnvPrime;
+        signature = (signature ^ BitConverter.SingleToInt32Bits(m.M33)) * PlantBatchFnvPrime;
         return signature;
     }
 
@@ -402,11 +514,53 @@ public sealed partial class GlGraphics
             MeshDrawItem item = group.Items[i];
             int itemVertices = item.Vertices.Length / 3;
             int itemIndices = item.Indices.Length;
-            Array.Copy(item.Vertices, 0, entry.Vertices, vertexOffset * 3, item.Vertices.Length);
-            Array.Copy(item.Uvs, 0, entry.Uvs, vertexOffset * 3, item.Uvs.Length);
-            Array.Copy(item.Uvs2, 0, entry.Uvs2, vertexOffset * 2, item.Uvs2.Length);
-            Array.Copy(item.Colors, 0, entry.Colors, vertexOffset * 4, item.Colors.Length);
-            Array.Copy(item.Normals, 0, entry.Normals, vertexOffset * 3, item.Normals.Length);
+            int vo = vertexOffset * 3;
+            if (IsIdentityModel(item))
+            {
+                Array.Copy(item.Vertices, 0, entry.Vertices, vo, item.Vertices.Length);
+                CopyPackedFloats(entry.Normals, vo, item.Normals, itemVertices, 3, 0f, 0f, 0f, 1f);
+            }
+            else
+            {
+                MeshMatrix4 m = item.ModelMValue;
+                for (int v = 0; v < itemVertices; v++)
+                {
+                    int s = v * 3;
+                    float x = item.Vertices[s];
+                    float y = item.Vertices[s + 1];
+                    float z = item.Vertices[s + 2];
+                    entry.Vertices[vo + s] = m.M00 * x + m.M01 * y + m.M02 * z + m.M03;
+                    entry.Vertices[vo + s + 1] = m.M10 * x + m.M11 * y + m.M12 * z + m.M13;
+                    entry.Vertices[vo + s + 2] = m.M20 * x + m.M21 * y + m.M22 * z + m.M23;
+                    if (item.Normals is not null && item.Normals.Length == itemVertices * 3)
+                    {
+                        float nx = m.M00 * item.Normals[s] + m.M01 * item.Normals[s + 1] + m.M02 * item.Normals[s + 2];
+                        float ny = m.M10 * item.Normals[s] + m.M11 * item.Normals[s + 1] + m.M12 * item.Normals[s + 2];
+                        float nz = m.M20 * item.Normals[s] + m.M21 * item.Normals[s + 1] + m.M22 * item.Normals[s + 2];
+                        float len = MathF.Sqrt(nx * nx + ny * ny + nz * nz);
+                        if (len > 1e-6f)
+                        {
+                            nx /= len;
+                            ny /= len;
+                            nz /= len;
+                        }
+
+                        entry.Normals[vo + s] = nx;
+                        entry.Normals[vo + s + 1] = ny;
+                        entry.Normals[vo + s + 2] = nz;
+                    }
+                    else
+                    {
+                        entry.Normals[vo + s] = 0f;
+                        entry.Normals[vo + s + 1] = 0f;
+                        entry.Normals[vo + s + 2] = 0f;
+                    }
+                }
+            }
+
+            CopyPackedFloats(entry.Uvs, vo, item.Uvs, itemVertices, 3, 0f, 0f, 0f, 0f);
+            CopyPackedFloats(entry.Uvs2, vertexOffset * 2, item.Uvs2, itemVertices, 2, 0f, 0f, 0f, 0f);
+            CopyPackedFloats(entry.Colors, vertexOffset * 4, item.Colors, itemVertices, 4, 1f, 1f, 1f, 1f);
             for (int k = 0; k < itemIndices; k++)
             {
                 entry.Indices[indexOffset + k] = item.Indices[k] + vertexOffset;
@@ -414,6 +568,49 @@ public sealed partial class GlGraphics
 
             vertexOffset += itemVertices;
             indexOffset += itemIndices;
+        }
+    }
+
+    private static void CopyPackedFloats(float[] dest, int destOffset, float[] src, int vertexCount, int destComponents,
+        float fill0, float fill1, float fill2, float fill3)
+    {
+        int destCount = vertexCount * destComponents;
+        if (src is null || src.Length == 0)
+        {
+            for (int i = 0; i < destCount; i++)
+            {
+                dest[destOffset + i] = i % destComponents switch { 0 => fill0, 1 => fill1, 2 => fill2, _ => fill3 };
+            }
+
+            return;
+        }
+
+        if (src.Length == destCount)
+        {
+            Array.Copy(src, 0, dest, destOffset, destCount);
+            return;
+        }
+
+        int srcComponents = src.Length / vertexCount;
+        for (int v = 0; v < vertexCount; v++)
+        {
+            int s = v * srcComponents;
+            int d = destOffset + v * destComponents;
+            dest[d] = src[s];
+            if (destComponents > 1)
+            {
+                dest[d + 1] = srcComponents > 1 ? src[s + 1] : fill1;
+            }
+
+            if (destComponents > 2)
+            {
+                dest[d + 2] = srcComponents > 2 ? src[s + 2] : fill2;
+            }
+
+            if (destComponents > 3)
+            {
+                dest[d + 3] = srcComponents > 3 ? src[s + 3] : fill3;
+            }
         }
     }
 
@@ -476,7 +673,7 @@ public sealed partial class GlGraphics
             }
 
             PlantBatchSlotKey canonical = new(group.Key.TextureId, group.Key.FallVariant,
-                group.Key.CameraPass, group.Key.RenderQueue, group.Key.DepthTest, group.Key.DepthWrite, 0);
+                group.Key.CameraPass, group.Key.RenderQueue, group.Key.DepthTest, group.Key.DepthWrite, 0, group.Key.TerrainMode);
             if (!plantBatchOrdinals.TryGetValue(canonical, out int ordinal))
             {
                 ordinal = 0;
@@ -524,6 +721,7 @@ public sealed partial class GlGraphics
             batch.Colors = entry.Colors;
             batch.Normals = entry.Normals;
             batch.Indices = entry.Indices;
+            batch.ModelMValue = MeshMatrix4.Identity;
             group.Merged = true;
             group.Batch = batch;
             plantBatchLastBatches++;
@@ -561,8 +759,7 @@ public sealed partial class GlGraphics
 
     private void ApplyPlantBatch(List<MeshDrawItem> items)
     {
-        if (!PlantBatchEnabled
-            || (specializedCutoutPlantNoFallProgram is null && !specializedMeshPrograms.ContainsKey(35))
+        if ((!PlantBatchEnabled && !CutoutBatchEnabled)
             || items.Count < 2)
         {
             return;
