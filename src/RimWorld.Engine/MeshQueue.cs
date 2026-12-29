@@ -424,14 +424,12 @@ public static partial class EngineMeshQueue
                 continue;
             }
 
-            if (item.TerrainMode == 29 && item.RenderTargetTextureId < 0 && item.InstanceCount == 0 && IsIdentityModel(item.ModelMValue))
+            bool isStaticShadow = item.TerrainMode == 29 && item.RenderTargetTextureId < 0 && item.InstanceCount == 0 && IsIdentityModel(item.ModelMValue);
+            if (isStaticShadow)
             {
-                item.OrderRank = 2;
                 staticShadows++;
-                continue;
             }
-
-            if (item.TerrainMode == 29 && item.RenderTargetTextureId < 0)
+            else if (item.TerrainMode == 29 && item.RenderTargetTextureId < 0)
             {
                 dynamicShadows++;
             }
