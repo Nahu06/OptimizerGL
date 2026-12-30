@@ -32,10 +32,10 @@ public sealed class LauncherConfig
     public string MeshBufferMode { get; set; } = "subdata";
     public bool RenderThread { get; set; } = true;
     public bool TerrainBake { get; set; }
-    public bool LightOverlayBake { get; set; } = true;
+    public bool LightOverlayBake { get; set; }
     public bool BakeTiles { get; set; } = true;
     public bool WorldBatch { get; set; } = true;
-    public bool TerrainCellCulling { get; set; } = true;
+    public bool TerrainCellCulling { get; set; }
     public bool PlantQuadOnly { get; set; } = true;
     public bool ShadowOrder { get; set; } = true;
     public bool SkipClouds { get; set; } = true;

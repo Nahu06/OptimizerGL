@@ -58,10 +58,54 @@ public static class Engine
 
     private static readonly Dictionary<int, TextureInfo> Textures = new();
     private static readonly Dictionary<int, HashSet<int>> AliasesBySource = new();
+    private static readonly Dictionary<int, int> TextureCurrentGeneration = new();
+    private static readonly Dictionary<long, TextureInfo> TextureGenerations = new();
     private static readonly object TextureGate = new();
+
+    private static long TextureGenerationKey(int id, int generation)
+    {
+        return ((long)id << 32) | (uint)generation;
+    }
+
+    private static TextureInfo BeginTextureGeneration(int id, TextureInfo info)
+    {
+        int generation = TextureCurrentGeneration.TryGetValue(id, out int current) ? current + 1 : 0;
+        TextureCurrentGeneration[id] = generation;
+        info.Generation = generation;
+        if (generation >= 8)
+        {
+            TextureGenerations.Remove(TextureGenerationKey(id, generation - 8));
+        }
+
+        TextureGenerations[TextureGenerationKey(id, generation)] = info;
+        Textures[id] = info;
+        return info;
+    }
+
+    public static int GetTextureGeneration(int id)
+    {
+        lock (TextureGate)
+        {
+            return TextureCurrentGeneration.TryGetValue(id, out int generation) ? generation : 0;
+        }
+    }
+
+    public static TextureInfo GetTextureForGeneration(int id, int generation)
+    {
+        lock (TextureGate)
+        {
+            if (generation < 0 || !TextureCurrentGeneration.TryGetValue(id, out int current) || generation == current)
+            {
+                return Textures.TryGetValue(id, out var currentInfo) ? currentInfo : null;
+            }
+
+            return TextureGenerations.TryGetValue(TextureGenerationKey(id, generation), out var genInfo)
+                ? genInfo
+                : (Textures.TryGetValue(id, out var fallback) ? fallback : null);
+        }
+    }
     private static readonly ConcurrentQueue<int> PendingTextureEvictions = new();
     private static readonly ConcurrentDictionary<int, byte> PendingTextureEvictionIds = new();
-    public static long TextureRegistrationCount;
     public static Action<int> TextureCpuDataReleasedCallback;
     public static Action<int> TextureCompressedDataAdoptedCallback;
 
@@ -86,155 +130,89 @@ public static class Engine
         public string ReloadPath;
         public bool Dirty = true;
         public bool SamplingDirty;
+        public int Generation;
     }
 
     public static void RegisterTexture(int id, int width, int height, byte[] rgba, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0, EngineTextureFormat format = EngineTextureFormat.Rgba8, int depthBits = 0)
     {
-        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
-            if (Textures.TryGetValue(id, out var info))
+            if (Textures.TryGetValue(id, out var previous))
             {
-                if (info.Width != width || info.Height != height)
-                {
-                    info.GlId = -1;
-                }
-                UntrackAliasLocked(id, info);
-                info.Width = width;
-                info.Height = height;
-                info.Rgba = rgba;
-                info.ReloadPath = null;
-                info.CompressedData = null;
-                info.CompressedFormat = 0;
-                info.MipLevels = 0;
-                info.MipCount = resolvedMipCount;
-                info.Format = format;
-                info.DepthBits = depthBits;
-                info.CompressedSwizzle = 0;
-                info.AliasId = -1;
-                info.RgFloat = null;
-                info.Repeat = repeat;
-                info.Linear = linear;
-                info.Mipmapped = mipmapped;
-                info.Dirty = true;
-                info.SamplingDirty = true;
+                UntrackAliasLocked(id, previous);
             }
-            else
+
+            BeginTextureGeneration(id, new TextureInfo
             {
-                Textures[id] = new TextureInfo
-                {
-                    Width = width,
-                    Height = height,
-                    Rgba = rgba,
-                    MipCount = resolvedMipCount,
-                    Format = format,
-                    DepthBits = depthBits,
-                    Repeat = repeat,
-                    Linear = linear,
-                    Mipmapped = mipmapped
-                };
-            }
+                Width = width,
+                Height = height,
+                Rgba = rgba,
+                MipCount = resolvedMipCount,
+                Format = format,
+                DepthBits = depthBits,
+                Repeat = repeat,
+                Linear = linear,
+                Mipmapped = mipmapped,
+                Dirty = true,
+                SamplingDirty = true
+            });
         }
     }
 
     public static void RegisterRgFloatTexture(int id, int width, int height, byte[] rgba, float[] rgFloat, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0, EngineTextureFormat format = EngineTextureFormat.RgFloat, int depthBits = 0)
     {
-        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
-            if (Textures.TryGetValue(id, out var info))
+            if (Textures.TryGetValue(id, out var previous))
             {
-                if (info.Width != width || info.Height != height)
-                {
-                    info.GlId = -1;
-                }
-                UntrackAliasLocked(id, info);
-                info.Width = width;
-                info.Height = height;
-                info.Rgba = rgba;
-                info.ReloadPath = null;
-                info.CompressedData = null;
-                info.CompressedFormat = 0;
-                info.MipLevels = 0;
-                info.MipCount = resolvedMipCount;
-                info.Format = format;
-                info.DepthBits = depthBits;
-                info.CompressedSwizzle = 0;
-                info.AliasId = -1;
-                info.RgFloat = rgFloat;
-                info.Repeat = repeat;
-                info.Linear = linear;
-                info.Mipmapped = mipmapped;
-                info.Dirty = true;
-                info.SamplingDirty = true;
+                UntrackAliasLocked(id, previous);
             }
-            else
+
+            BeginTextureGeneration(id, new TextureInfo
             {
-                Textures[id] = new TextureInfo
-                {
-                    Width = width,
-                    Height = height,
-                    Rgba = rgba,
-                    RgFloat = rgFloat,
-                    MipCount = resolvedMipCount,
-                    Format = format,
-                    DepthBits = depthBits,
-                    Repeat = repeat,
-                    Linear = linear,
-                    Mipmapped = mipmapped
-                };
-            }
+                Width = width,
+                Height = height,
+                Rgba = rgba,
+                RgFloat = rgFloat,
+                MipCount = resolvedMipCount,
+                Format = format,
+                DepthBits = depthBits,
+                Repeat = repeat,
+                Linear = linear,
+                Mipmapped = mipmapped,
+                Dirty = true,
+                SamplingDirty = true
+            });
         }
     }
 
     public static void RegisterTextureCompressed(int id, int width, int height, byte[] data, int format, int mipLevels, int swizzle, bool repeat = false, bool linear = true, bool mipmapped = true)
     {
-        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         Action<int> adoptedCallback;
         lock (TextureGate)
         {
-            if (Textures.TryGetValue(id, out var info))
+            if (Textures.TryGetValue(id, out var previous))
             {
-                if (info.Width != width || info.Height != height)
-                {
-                    info.GlId = -1;
-                }
+                UntrackAliasLocked(id, previous);
+            }
 
-                info.Width = width;
-                info.Height = height;
-                info.Rgba = null;
-                info.CompressedData = data;
-                info.CompressedFormat = format;
-                info.MipLevels = mipLevels;
-                info.MipCount = Math.Max(1, mipLevels);
-                info.CompressedSwizzle = swizzle;
-                UntrackAliasLocked(id, info);
-                info.AliasId = -1;
-                info.RgFloat = null;
-                info.Repeat = repeat;
-                info.Linear = linear;
-                info.Mipmapped = mipmapped;
-                info.Dirty = true;
-                info.SamplingDirty = true;
-            }
-            else
+            BeginTextureGeneration(id, new TextureInfo
             {
-                Textures[id] = new TextureInfo
-                {
-                    Width = width,
-                    Height = height,
-                    CompressedData = data,
-                    CompressedFormat = format,
-                    MipLevels = mipLevels,
-                    MipCount = Math.Max(1, mipLevels),
-                    CompressedSwizzle = swizzle,
-                    Repeat = repeat,
-                    Linear = linear,
-                    Mipmapped = mipmapped
-                };
-            }
+                Width = width,
+                Height = height,
+                CompressedData = data,
+                CompressedFormat = format,
+                MipLevels = mipLevels,
+                MipCount = Math.Max(1, mipLevels),
+                CompressedSwizzle = swizzle,
+                Repeat = repeat,
+                Linear = linear,
+                Mipmapped = mipmapped,
+                Dirty = true,
+                SamplingDirty = true
+            });
 
             adoptedCallback = TextureCompressedDataAdoptedCallback;
         }
@@ -244,63 +222,32 @@ public static class Engine
 
     public static void RegisterTextureAlias(int id, int width, int height, int sourceId, bool repeat = false, bool linear = true, bool mipmapped = true, int mipCount = 0)
     {
-        System.Threading.Interlocked.Increment(ref TextureRegistrationCount);
         int resolvedMipCount = ResolveMipCount(width, height, mipmapped, mipCount);
         lock (TextureGate)
         {
             Textures.TryGetValue(sourceId, out var sourceInfo);
             EngineTextureFormat aliasFormat = sourceInfo?.Format ?? EngineTextureFormat.Rgba8;
             int aliasDepthBits = sourceInfo?.DepthBits ?? 0;
-            if (Textures.TryGetValue(id, out var info))
+            if (Textures.TryGetValue(id, out var previous) && previous.AliasId >= 0 && previous.AliasId != sourceId)
             {
-                if (info.Width != width || info.Height != height || info.AliasId != sourceId)
-                {
-                    info.GlId = -1;
-                }
-
-                if (info.AliasId >= 0 && info.AliasId != sourceId)
-                {
-                    UntrackAliasLocked(id, info);
-                }
-
-                info.Width = width;
-                info.Height = height;
-                info.Rgba = null;
-                info.ReloadPath = null;
-                info.CompressedData = null;
-                info.CompressedFormat = 0;
-                info.MipLevels = 0;
-                info.MipCount = resolvedMipCount;
-                info.Format = aliasFormat;
-                info.DepthBits = aliasDepthBits;
-                info.CompressedSwizzle = 0;
-                info.AliasId = sourceId;
-                info.RgFloat = null;
-                info.Repeat = repeat;
-                info.Linear = linear;
-                info.Mipmapped = mipmapped;
-                info.Dirty = false;
-                info.SamplingDirty = true;
-                TrackAliasLocked(id, sourceId);
+                UntrackAliasLocked(id, previous);
             }
-            else
+
+            BeginTextureGeneration(id, new TextureInfo
             {
-                Textures[id] = new TextureInfo
-                {
-                    Width = width,
-                    Height = height,
-                    MipCount = resolvedMipCount,
-                    Format = aliasFormat,
-                    DepthBits = aliasDepthBits,
-                    AliasId = sourceId,
-                    Repeat = repeat,
-                    Linear = linear,
-                    Mipmapped = mipmapped,
-                    Dirty = false,
-                    SamplingDirty = true
-                };
-                TrackAliasLocked(id, sourceId);
-            }
+                Width = width,
+                Height = height,
+                MipCount = resolvedMipCount,
+                Format = aliasFormat,
+                DepthBits = aliasDepthBits,
+                AliasId = sourceId,
+                Repeat = repeat,
+                Linear = linear,
+                Mipmapped = mipmapped,
+                Dirty = false,
+                SamplingDirty = true
+            });
+            TrackAliasLocked(id, sourceId);
         }
     }
 

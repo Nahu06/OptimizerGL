@@ -127,6 +127,7 @@ public sealed class MeshDrawItem
     public float[] Colors = Array.Empty<float>();
     public int[] Indices = Array.Empty<int>();
     public int TextureId = -1;
+    public int TextureGeneration = -1;
     public float WorldBlend = 1f;
     public float R = 1f;
     public float G = 1f;
@@ -275,6 +276,7 @@ public sealed class MeshDrawItem
         Colors = Array.Empty<float>();
         Indices = Array.Empty<int>();
         TextureId = -1;
+        TextureGeneration = -1;
         WorldBlend = 1f;
         R = 1f;
         G = 1f;

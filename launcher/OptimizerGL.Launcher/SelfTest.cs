@@ -215,10 +215,10 @@ public static class SelfTest
                 && optEnv["RIMWORLD_OPENGL_RENDER_THREAD"] == "1"
                 && !optEnv.ContainsKey("RIMWORLD_OPENGL_MESH_CONTENT_HASH")
                 && optEnv["RIMWORLD_OPENGL_BAKE_TERRAIN"] == "off"
-                && optEnv["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] == "on"
-                && optEnv["RIMWORLD_OPENGL_BAKE_TILES"] == "on"
+                && optEnv["RIMWORLD_OPENGL_BAKE_LIGHTOVERLAY"] == "off"
+                && optEnv["RIMWORLD_OPENGL_BAKE_TILES"] == "off"
                 && optEnv["RIMWORLD_OPENGL_BATCH_WORLD"] == "on"
-                && optEnv["RIMWORLD_OPENGL_TERRAIN_CELL_CULLING"] == "1"
+                && optEnv["RIMWORLD_OPENGL_TERRAIN_CELL_CULLING"] == "0"
                 && optEnv["RIMWORLD_OPENGL_PLANT_QUAD_ONLY"] == "1"
                 && optEnv["RIMWORLD_OPENGL_SHADOW_ORDER"] == "on"
                 && optEnv["RIMWORLD_OPENGL_SKIP_CLOUDS"] == "on"

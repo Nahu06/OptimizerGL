@@ -175,7 +175,10 @@ public sealed partial class GlGraphics
         Engine.TextureInfo info = id >= 0 ? Engine.GetTexture(id) : null;
         bool samplingChanged = info is not null && (info.Dirty || info.SamplingDirty);
         byte wrap = GetMeshTextureWrap(activeMeshItem, unit);
-        if (!MeshTextureBindFastSkipDisabled
+        bool staleGeneration = unit == 0 && activeMeshItem is not null && activeMeshItem.TextureGeneration >= 0
+            && id >= 0 && activeMeshItem.TextureGeneration != Engine.GetTextureGeneration(id);
+        if (!staleGeneration
+            && !MeshTextureBindFastSkipDisabled
             && TryGetKnownMeshTexture(id, fallback, out int knownTexture)
             && meshBoundTextures[unit] == knownTexture
             && !MeshSamplerNeedsUpdate(unit, knownTexture, wrap, samplingChanged))
@@ -185,7 +188,10 @@ public sealed partial class GlGraphics
         }
 
         SetMeshActiveTextureUnit(unit);
-        int texture = EnsureTexture(id, out bool textureBound);
+        bool textureBound;
+        int texture = unit == 0 && activeMeshItem is not null
+            ? EnsureTexture(id, activeMeshItem.TextureGeneration, out textureBound)
+            : EnsureTexture(id, out textureBound);
         if (texture < 0)
         {
             texture = fallback;

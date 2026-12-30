@@ -1362,6 +1362,9 @@ namespace UnityEngine
             drawItem.Colors = colArray;
             drawItem.Indices = indices;
             drawItem.TextureId = mainTexture?.GetHashCode() ?? -1;
+            drawItem.TextureGeneration = drawItem.TextureId >= 0
+                ? RimWorld.Engine.Engine.GetTextureGeneration(drawItem.TextureId)
+                : -1;
             drawItem.ViewProjValue = new RimWorld.Engine.MeshMatrix4(
                     viewProj.m00, viewProj.m01, viewProj.m02, viewProj.m03,
                     viewProj.m10, viewProj.m11, viewProj.m12, viewProj.m13,

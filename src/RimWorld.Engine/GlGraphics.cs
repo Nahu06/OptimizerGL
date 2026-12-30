@@ -237,6 +237,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
     private bool disposed;
     private bool missingWaterDepthTargetLogged;
     private readonly Dictionary<int, RenderTargetBuffers> renderTargetBuffers = new();
+    private readonly Dictionary<long, int> textureGlByGeneration = new();
     private readonly HashSet<int> renderTargetErrorsLogged = new();
 
     private sealed class RenderTargetBuffers
@@ -925,7 +926,52 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         return texture;
     }
 
+    private void PruneTextureGenerations()
+    {
+        if (textureGlByGeneration.Count == 0)
+        {
+            return;
+        }
+
+        List<long> stale = null;
+        var currentGenerations = new Dictionary<int, int>();
+        foreach (long key in textureGlByGeneration.Keys)
+        {
+            int id = (int)(key >> 32);
+            int generation = (int)(key & 0xffffffff);
+            if (!currentGenerations.TryGetValue(id, out int current))
+            {
+                current = Engine.GetTextureGeneration(id);
+                currentGenerations[id] = current;
+            }
+
+            if (generation < current - 3)
+            {
+                (stale ??= new List<long>()).Add(key);
+            }
+        }
+
+        if (stale is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < stale.Count; i++)
+        {
+            if (textureGlByGeneration.TryGetValue(stale[i], out int gl))
+            {
+                GL.DeleteTexture(gl);
+                textureGlByGeneration.Remove(stale[i]);
+            }
+        }
+    }
+
     private int EnsureTexture(int id, out bool textureBound)
+    {
+        return EnsureTexture(id, -1, out textureBound);
+    }
+
+    private int EnsureTexture(int id, int generation, out bool textureBound)
     {
         textureBound = false;
         if (id < 0)
@@ -974,6 +1020,39 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             textureBound = UploadRenderTargetIfDirty(info, renderTarget);
             info.SamplingDirty = false;
             return renderTarget.Texture;
+        }
+
+        int requestedGeneration = generation >= 0 ? generation : info.Generation;
+        long generationKey = ((long)id << 32) | (uint)requestedGeneration;
+        if (textureGlByGeneration.TryGetValue(generationKey, out int generationGl))
+        {
+            return generationGl;
+        }
+
+        Engine.TextureInfo generationInfo = Engine.GetTextureForGeneration(id, requestedGeneration);
+        if (generationInfo is not null && generationInfo.Generation == requestedGeneration && generationInfo.AliasId < 0
+            && !renderTargetBuffers.ContainsKey(id))
+        {
+            if (generationInfo.GlId >= 0 && !generationInfo.Dirty && !generationInfo.SamplingDirty)
+            {
+                textureGlByGeneration[generationKey] = generationInfo.GlId;
+                return generationInfo.GlId;
+            }
+
+            if (generationInfo.GlId < 0
+                && (generationInfo.Rgba is not null || generationInfo.CompressedData is not null || generationInfo.RgFloat is not null))
+            {
+                int gl = GL.GenTexture();
+                BindTextureExternal(gl);
+                textureBound = true;
+                UploadTextureData(generationInfo);
+                ApplyTextureSampling(generationInfo);
+                generationInfo.Dirty = false;
+                generationInfo.SamplingDirty = false;
+                generationInfo.GlId = gl;
+                textureGlByGeneration[generationKey] = gl;
+                return gl;
+            }
         }
 
         if (info.GlId >= 0)
@@ -1430,43 +1509,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
         }
     }
 
-    private long flickerDiagFlushes;
-    private long flickerDiagLastRegistrations;
-
-    private void LogFlickerDiag(List<MeshDrawItem> items)
-    {
-        flickerDiagFlushes++;
-        if (flickerDiagFlushes % 120 != 0)
-        {
-            return;
-        }
-
-        int terrain = 0;
-        int water = 0;
-        int other = 0;
-        for (int i = 0; i < items.Count; i++)
-        {
-            int mode = items[i].TerrainMode;
-            if (mode is 20 or 26)
-            {
-                terrain++;
-            }
-            else if (mode is 49 or 50 or 52)
-            {
-                water++;
-            }
-            else
-            {
-                other++;
-            }
-        }
-
-        long registrations = System.Threading.Interlocked.Read(ref Engine.TextureRegistrationCount);
-        long delta = registrations - flickerDiagLastRegistrations;
-        flickerDiagLastRegistrations = registrations;
-        Engine.Log.Message($"[diag-flicker] {DateTime.Now:HH:mm:ss} flush={flickerDiagFlushes} items={items.Count} terrain={terrain} water={water} other={other} texRegsDelta={delta}");
-    }
-
     public void FlushMeshes()
     {
         SubmitMeshItems(EngineMeshQueue.Drain());
@@ -1474,7 +1516,6 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
 
     internal void SubmitMeshItems(List<MeshDrawItem> items)
     {
-        LogFlickerDiag(items);
         FlushUiBatch();
         PlantQuadProfiler.Tick();
         long flushStart = PerformanceDiagnostics.IsEnabled ? Stopwatch.GetTimestamp() : 0;
@@ -2073,6 +2114,7 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             PerformanceDiagnostics.RecordMeshFlush(items.Count, drawCalls, instancedCalls, instances, textureBindCalls,
                 textureBindSkips, consecutiveSameMeshPairs,
                 flushStart == 0 ? 0 : Stopwatch.GetTimestamp() - flushStart, programSwitches, specializedDraws);
+            PruneTextureGenerations();
         }
         finally
         {
