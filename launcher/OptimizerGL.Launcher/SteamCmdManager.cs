@@ -15,8 +15,15 @@ public sealed class SteamCmdDownloadResult
 
 public static class SteamCmdManager
 {
-    private const string SteamCmdDownloadUrl = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";
+    private const string SteamCmdLinuxDownloadUrl = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz";
+    private const string SteamCmdWindowsDownloadUrl = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd_win64.zip";
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromMinutes(10) };
+
+    public static string InstallerFileName => OperatingSystem.IsWindows() ? "steamcmd_win64.zip" : "steamcmd_linux.tar.gz";
+
+    public static string InstallerDescription => OperatingSystem.IsWindows()
+        ? "Windows (steamcmd_win64.zip)"
+        : "Linux (steamcmd_linux.tar.gz)";
 
     public static string FindSteamCmd(LauncherConfig config)
     {
@@ -29,15 +36,16 @@ public static class SteamCmdManager
         {
             return Path.GetFullPath(env);
         }
-        string local = Path.Combine(LauncherPaths.SteamCmdDir, "steamcmd.sh");
+        string local = Path.Combine(LauncherPaths.SteamCmdDir, OperatingSystem.IsWindows() ? "steamcmd.exe" : "steamcmd.sh");
         if (File.Exists(local))
         {
             return local;
         }
         string pathVar = Environment.GetEnvironmentVariable("PATH") ?? "";
+        string[] pathNames = OperatingSystem.IsWindows() ? new[] { "steamcmd.exe", "steamcmd" } : new[] { "steamcmd", "steamcmd.sh" };
         foreach (string dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            foreach (string name in new[] { "steamcmd", "steamcmd.sh" })
+            foreach (string name in pathNames)
             {
                 string candidate = Path.Combine(dir, name);
                 if (File.Exists(candidate))
@@ -56,14 +64,12 @@ public static class SteamCmdManager
         {
             return existing;
         }
-        if (OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("La instalación automática de SteamCMD está implementada para Linux. Instalá SteamCMD manualmente y configurá su ruta en Ajustes.");
-        }
+        bool windows = OperatingSystem.IsWindows();
         Directory.CreateDirectory(LauncherPaths.SteamCmdDir);
-        string archive = Path.Combine(LauncherPaths.SteamCmdDir, "steamcmd_linux.tar.gz");
-        log($"[steamcmd] descargando {SteamCmdDownloadUrl}");
-        using (HttpResponseMessage response = await Client.GetAsync(SteamCmdDownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        string archive = Path.Combine(LauncherPaths.SteamCmdDir, InstallerFileName);
+        string downloadUrl = windows ? SteamCmdWindowsDownloadUrl : SteamCmdLinuxDownloadUrl;
+        log($"[steamcmd] descargando {downloadUrl}");
+        using (HttpResponseMessage response = await Client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
         {
             response.EnsureSuccessStatusCode();
             await using Stream input = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -71,7 +77,14 @@ public static class SteamCmdManager
             await input.CopyToAsync(output, cancellationToken);
         }
         log($"[steamcmd] extrayendo en {LauncherPaths.SteamCmdDir}");
-        ExtractTarGz(archive, LauncherPaths.SteamCmdDir);
+        if (windows)
+        {
+            ExtractZip(archive, LauncherPaths.SteamCmdDir);
+        }
+        else
+        {
+            ExtractTarGz(archive, LauncherPaths.SteamCmdDir);
+        }
         try
         {
             File.Delete(archive);
@@ -79,16 +92,20 @@ public static class SteamCmdManager
         catch
         {
         }
-        string script = Path.Combine(LauncherPaths.SteamCmdDir, "steamcmd.sh");
+        string executableName = windows ? "steamcmd.exe" : "steamcmd.sh";
+        string script = Path.Combine(LauncherPaths.SteamCmdDir, executableName);
         if (!File.Exists(script))
         {
-            script = Directory.EnumerateFiles(LauncherPaths.SteamCmdDir, "steamcmd.sh", SearchOption.AllDirectories).FirstOrDefault();
+            script = Directory.EnumerateFiles(LauncherPaths.SteamCmdDir, executableName, SearchOption.AllDirectories).FirstOrDefault();
         }
         if (script is null)
         {
-            throw new FileNotFoundException("SteamCMD se descargó pero no se encontró steamcmd.sh.");
+            throw new FileNotFoundException($"SteamCMD se descargó pero no se encontró {executableName}.");
         }
-        MakeExecutable(script);
+        if (!windows)
+        {
+            MakeExecutable(script);
+        }
         log($"[steamcmd] instalado en {script}");
         return script;
     }
@@ -132,7 +149,10 @@ public static class SteamCmdManager
         info.ArgumentList.Add("294100");
         info.ArgumentList.Add(workshopId);
         info.ArgumentList.Add("+quit");
-        info.Environment["HOME"] = home;
+        if (!OperatingSystem.IsWindows())
+        {
+            info.Environment["HOME"] = home;
+        }
         AddLog($"[steamcmd] descargando workshop 294100/{workshopId}");
         using var process = new Process { StartInfo = info };
         process.OutputDataReceived += (_, e) =>
@@ -274,6 +294,38 @@ public static class SteamCmdManager
             }
         }
         return null;
+    }
+
+    private static void ExtractZip(string archivePath, string destinationDir)
+    {
+        string destinationFull = Path.GetFullPath(destinationDir);
+        using ZipArchive archive = ZipFile.OpenRead(archivePath);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            string name = entry.FullName.Replace('\\', '/');
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("/", StringComparison.Ordinal) || name.Split('/').Any(segment => segment == ".."))
+            {
+                continue;
+            }
+            string destination = Path.GetFullPath(Path.Combine(destinationFull, name));
+            if (!LauncherPaths.IsInside(destinationFull, destination) && !string.Equals(destination, destinationFull, StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (string.IsNullOrEmpty(entry.Name))
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+            string parent = Path.GetDirectoryName(destination);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+            using Stream input = entry.Open();
+            using FileStream output = File.Create(destination);
+            input.CopyTo(output);
+        }
     }
 
     private static void ExtractTarGz(string archivePath, string destinationDir)

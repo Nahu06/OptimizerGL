@@ -381,7 +381,7 @@ public sealed partial class MainWindow
         string steamCmd = SteamCmdManager.FindSteamCmd(config);
         if (steamCmd is null)
         {
-            bool install = await Dialogs.ConfirmAsync(this, "Instalar SteamCMD", "No se encontró SteamCMD. Se descargará la versión oficial de Valve para Linux (steamcmd_linux.tar.gz) en data/tools/steamcmd. ¿Continuar?", "Instalar y descargar", "Cancelar");
+            bool install = await Dialogs.ConfirmAsync(this, "Instalar SteamCMD", $"No se encontró SteamCMD. Se descargará la versión oficial de Valve para {SteamCmdManager.InstallerDescription} en data/tools/steamcmd. ¿Continuar?", "Instalar y descargar", "Cancelar");
             if (!install)
             {
                 return;

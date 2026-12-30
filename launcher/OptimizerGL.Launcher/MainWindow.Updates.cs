@@ -390,7 +390,7 @@ public sealed partial class MainWindow
             bool install = await Dialogs.ConfirmAsync(
                 this,
                 "Instalar SteamCMD",
-                "No se encontró SteamCMD. Se descargará la versión oficial de Valve para Linux (steamcmd_linux.tar.gz) en data/tools/steamcmd. ¿Continuar?",
+                $"No se encontró SteamCMD. Se descargará la versión oficial de Valve para {SteamCmdManager.InstallerDescription} en data/tools/steamcmd. ¿Continuar?",
                 "Instalar y actualizar",
                 "Cancelar");
             if (!install)
