@@ -64,7 +64,7 @@ public static class LauncherPaths
             return configured;
         }
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string local = Path.Combine(home, ".dotnet", "dotnet");
+        string local = Path.Combine(home, ".dotnet", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
         if (File.Exists(local))
         {
             return local;
@@ -86,12 +86,13 @@ public static class LauncherPaths
 
     public static string FindEngineAppHost()
     {
+        string exe = OperatingSystem.IsWindows() ? ".exe" : "";
         string[] candidates =
         {
-            Path.Combine(AppRoot, "engine", "OptimizerGL"),
-            Path.Combine(AppRoot, "src", "RimWorld.Host", "bin", "Release", "net10.0", "OptimizerGL"),
-            Path.Combine(Root, "engine", "OptimizerGL"),
-            Path.Combine(Root, "src", "RimWorld.Host", "bin", "Release", "net10.0", "OptimizerGL")
+            Path.Combine(AppRoot, "engine", "OptimizerGL" + exe),
+            Path.Combine(AppRoot, "src", "RimWorld.Host", "bin", "Release", "net10.0", "OptimizerGL" + exe),
+            Path.Combine(Root, "engine", "OptimizerGL" + exe),
+            Path.Combine(Root, "src", "RimWorld.Host", "bin", "Release", "net10.0", "OptimizerGL" + exe)
         };
         return candidates.FirstOrDefault(File.Exists);
     }
@@ -111,13 +112,14 @@ public static class LauncherPaths
 
     public static string FindExtractorAppHost()
     {
+        string exe = OperatingSystem.IsWindows() ? ".exe" : "";
         string[] candidates =
         {
-            Path.Combine(AppRoot, "extractor", "AssetExtractor"),
-            Path.Combine(AppRoot, "tools", "AssetExtractor", "bin", "Release", "net10.0", "AssetExtractor"),
-            Path.Combine(Root, "extractor", "AssetExtractor"),
-            Path.Combine(Root, "tools", "AssetExtractor", "bin", "Release", "net10.0", "AssetExtractor"),
-            Path.Combine(Root, "engine", "AssetExtractor")
+            Path.Combine(AppRoot, "extractor", "AssetExtractor" + exe),
+            Path.Combine(AppRoot, "tools", "AssetExtractor", "bin", "Release", "net10.0", "AssetExtractor" + exe),
+            Path.Combine(Root, "extractor", "AssetExtractor" + exe),
+            Path.Combine(Root, "tools", "AssetExtractor", "bin", "Release", "net10.0", "AssetExtractor" + exe),
+            Path.Combine(Root, "engine", "AssetExtractor" + exe)
         };
         return candidates.FirstOrDefault(File.Exists);
     }

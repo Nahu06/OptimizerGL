@@ -1,0 +1,29 @@
+name: windows-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, rewrite-opts-from-zero]
+
+jobs:
+  launcher-selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish launcher (win-x64, self-contained)
+        run: dotnet publish launcher/OptimizerGL.Launcher/OptimizerGL.Launcher.csproj -c Release -r win-x64 --self-contained true -o stage
+      - name: Publish extractor (win-x64, self-contained)
+        run: dotnet publish tools/AssetExtractor/AssetExtractor.csproj -c Release -r win-x64 --self-contained true -o stage/extractor
+      - name: Selftest
+        run: stage/OptimizerGLLauncher.exe --selftest
+        env:
+          OPTIMIZERGL_PORTABLE_ROOT: ${{ runner.temp }}/OptimizerGL
+      - name: Upload smoke artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OptimizerGL-launcher-win-x64-smoke
+          path: stage
+          if-no-files-found: error
