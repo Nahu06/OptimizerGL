@@ -352,6 +352,7 @@ public static class Program
     private static FieldInfo terrainOccupancyDefCoversFloorField;
     private static FieldInfo terrainOccupancyIntVecXField;
     private static FieldInfo terrainOccupancyIntVecZField;
+    private static PropertyInfo terrainOccupancyThingPositionProperty;
     private static readonly bool RenderThreadDisabled = string.Equals(
         Environment.GetEnvironmentVariable("RIMWORLD_OPENGL_RENDER_THREAD"), "0", StringComparison.Ordinal);
     private static readonly bool GuiDiagnosticsEnabled = string.Equals(
@@ -603,14 +604,14 @@ public static class Program
                 bool anyThingGrid = false;
                 if (thingGridType is not null)
                 {
-                    var dirtyPostfix = ProgramPrefix(nameof(MarkTerrainOccupancyDirty));
                     foreach (var method in thingGridType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
                     {
                         if (method.Name == "Register" || method.Name == "Deregister")
                         {
                             anyThingGrid = true;
+                            var postfix = ProgramPrefix(method.Name == "Register" ? nameof(RegisterTerrainOccupancyCell) : nameof(DeregisterTerrainOccupancyCell));
                             string target = $"Verse.ThingGrid.{method.Name}/{method.GetParameters().Length}";
-                            PatchAudit.Patch(harmony, PatchRequirement.Optional, "thinggrid-" + method.Name, target, thingGridType, method, postfix: dirtyPostfix);
+                            PatchAudit.Patch(harmony, PatchRequirement.Optional, "thinggrid-" + method.Name, target, thingGridType, method, postfix: postfix);
                         }
                     }
                 }
@@ -656,18 +657,88 @@ public static class Program
         return new HarmonyMethod(typeof(Program).GetMethod(methodName, BindingFlags.Static | BindingFlags.NonPublic));
     }
 
-    private static void MarkTerrainOccupancyDirty(object __0)
+    private static bool TryGetThingCell(object thing, out int x, out int z)
     {
-        if (__0 is null
-            || terrainOccupancyThingDefField is null
-            || terrainOccupancyDefCoversFloorField is null)
+        x = 0;
+        z = 0;
+        if (thing is null || terrainOccupancyThingPositionProperty is null
+            || terrainOccupancyIntVecXField is null || terrainOccupancyIntVecZField is null)
+        {
+            return false;
+        }
+
+        object position = terrainOccupancyThingPositionProperty.GetValue(thing);
+        if (position is null)
+        {
+            return false;
+        }
+
+        x = (int)terrainOccupancyIntVecXField.GetValue(position);
+        z = (int)terrainOccupancyIntVecZField.GetValue(position);
+        return true;
+    }
+
+    private static bool ThingCoversFloor(object thing)
+    {
+        if (thing is null || terrainOccupancyThingDefField is null || terrainOccupancyDefCoversFloorField is null)
+        {
+            return false;
+        }
+
+        object def = terrainOccupancyThingDefField.GetValue(thing);
+        return def is not null && terrainOccupancyDefCoversFloorField.GetValue(def) is true;
+    }
+
+    private static void RegisterTerrainOccupancyCell(object __0)
+    {
+        if (!ThingCoversFloor(__0))
+        {
+            return;
+        }
+
+        if (!TryGetThingCell(__0, out int x, out int z) || !TerrainOccupancy.SetCoveringCell(x, z, true))
+        {
+            terrainOccupancyDirty = true;
+        }
+    }
+
+    private static void DeregisterTerrainOccupancyCell(object __0)
+    {
+        if (!ThingCoversFloor(__0))
+        {
+            return;
+        }
+
+        if (!TryGetThingCell(__0, out int x, out int z))
         {
             terrainOccupancyDirty = true;
             return;
         }
 
-        object def = terrainOccupancyThingDefField.GetValue(__0);
-        if (def is not null && terrainOccupancyDefCoversFloorField.GetValue(def) is true)
+        bool covering = false;
+        try
+        {
+            object map = terrainOccupancyCurrentMapProperty?.GetValue(null);
+            object thingGrid = map is null ? null : GetReflectedMemberValue(map, terrainOccupancyMapThingGridProperty, terrainOccupancyMapThingGridField);
+            if (thingGrid is not null && terrainOccupancyThingAtMethod is not null && terrainOccupancyIntVec3Type is not null)
+            {
+                object cell = Activator.CreateInstance(terrainOccupancyIntVec3Type, x, 0, z);
+                object thing = terrainOccupancyThingAtMethod.Invoke(thingGrid, new object[] { cell, terrainOccupancyBuildingCategory });
+                covering = ThingCoversFloor(thing);
+            }
+            else
+            {
+                terrainOccupancyDirty = true;
+                return;
+            }
+        }
+        catch
+        {
+            terrainOccupancyDirty = true;
+            return;
+        }
+
+        if (!TerrainOccupancy.SetCoveringCell(x, z, covering))
         {
             terrainOccupancyDirty = true;
         }
@@ -742,7 +813,7 @@ public static class Program
 
         bool[] covered = BuildCoveredCellsViaThingGrid(thingGrid, width, height);
 
-        TerrainOccupancy.SetCoveredCells(covered, width, height);
+        TerrainOccupancy.SetCoveringCells(covered, width, height);
         if (!terrainOccupancyLogged)
         {
             terrainOccupancyLogged = true;
@@ -783,6 +854,7 @@ public static class Program
                 && m.GetParameters()[0].ParameterType == intVec3Type
                 && m.GetParameters()[1].ParameterType == thingCategoryType);
         terrainOccupancyThingDefField = thingType.GetField("def", BindingFlags.Public | BindingFlags.Instance);
+        terrainOccupancyThingPositionProperty = thingType.GetProperty("Position", BindingFlags.Public | BindingFlags.Instance);
         Type thingDefType = terrainOccupancyThingDefField?.FieldType;
         terrainOccupancyDefCoversFloorField = thingDefType?.GetField("coversFloor", BindingFlags.Public | BindingFlags.Instance);
         terrainOccupancyIntVecXField = intVec3Type.GetField("x", BindingFlags.Public | BindingFlags.Instance);
@@ -826,23 +898,6 @@ public static class Program
     private static object GetReflectedMemberValue(object target, PropertyInfo property, FieldInfo field)
     {
         return property is not null ? property.GetValue(target) : field?.GetValue(target);
-    }
-
-    private static bool[] ApplyCoveredNeighborRule(bool[] covering, int width, int height)
-    {
-        bool[] covered = new bool[width * height];
-        for (int z = 1; z < height - 1; z++)
-        {
-            for (int x = 1; x < width - 1; x++)
-            {
-                int index = z * width + x;
-                covered[index] = covering[index]
-                    && covering[index - 1] && covering[index + 1]
-                    && covering[index - width] && covering[index + width];
-            }
-        }
-
-        return covered;
     }
 
     private static bool[] BuildCoveredCellsViaThingGrid(object thingGrid, int width, int height)
@@ -895,7 +950,7 @@ public static class Program
             }
         }
 
-        return ApplyCoveredNeighborRule(covering, width, height);
+        return covering;
     }
 
     private static class TerrainOccupancyQuery<TIntVec3, TCategory, TThing>
@@ -922,7 +977,7 @@ public static class Program
                 }
             }
 
-            return ApplyCoveredNeighborRule(covering, width, height);
+            return covering;
         }
     }
 
