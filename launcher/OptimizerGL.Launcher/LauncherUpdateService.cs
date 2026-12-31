@@ -230,6 +230,17 @@ public static class LauncherUpdateService
             }
             return appImages[0];
         }
+        if (OperatingSystem.IsWindows())
+        {
+            LauncherReleaseAsset windowsPackage = release.Assets
+                .Where(asset => IsSupportedArchive(asset.Name) && asset.Name.Contains("win-x64", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(asset => asset.Name.Length)
+                .FirstOrDefault();
+            if (windowsPackage is not null)
+            {
+                return windowsPackage;
+            }
+        }
         List<LauncherReleaseAsset> candidates = release.Assets
             .Where(asset => IsSupportedArchive(asset.Name) && asset.Name.Contains("launcher", StringComparison.OrdinalIgnoreCase))
             .OrderBy(asset => asset.Name.StartsWith("OptimizerGL-launcher", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
@@ -440,9 +451,13 @@ public static class LauncherUpdateService
         {
             return "No hay una actualización preparada para aplicar.";
         }
+        if (OperatingSystem.IsWindows())
+        {
+            return StartWindowsApply(staged, processId);
+        }
         if (!OperatingSystem.IsLinux())
         {
-            return "La aplicación automática de actualizaciones está implementada para Linux; el paquete quedó preparado en data/updates.";
+            return "La aplicación automática de actualizaciones está implementada para Linux y Windows; el paquete quedó preparado en data/updates.";
         }
         string bash = File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
         string version = SanitizePathPart(staged.Release?.Version ?? "update");
@@ -506,6 +521,55 @@ public static class LauncherUpdateService
                 DllName,
                 LauncherPaths.Root
             });
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    private static string StartWindowsApply(LauncherStageResult staged, int processId)
+    {
+        if (staged.IsAppImage)
+        {
+            return "Este paquete no se actualiza como AppImage en Windows; el paquete quedó preparado en data/updates.";
+        }
+        if (string.IsNullOrWhiteSpace(staged.PayloadDirectory) || !Directory.Exists(staged.PayloadDirectory))
+        {
+            return "No hay una actualización preparada para aplicar.";
+        }
+        string target = LauncherPaths.LauncherInstallDir;
+        if (!File.Exists(Path.Combine(target, "OptimizerGLLauncher.exe")) && !File.Exists(Path.Combine(target, DllName)))
+        {
+            return $"No se encontró el launcher en el directorio de instalación ({target}).";
+        }
+        string version = SanitizePathPart(staged.Release?.Version ?? "update");
+        string backup = Path.Combine(LauncherPaths.UpdatesDir, "backups", $"{version}-{DateTime.Now:yyyyMMdd-HHmmss}");
+        string script = Path.Combine(LauncherPaths.UpdatesDir, "apply-update.cmd");
+        try
+        {
+            PrepareUpdateDirectory(script, WindowsApplyScriptContent);
+            var info = new ProcessStartInfo
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = LauncherPaths.Root,
+                FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe")
+            };
+            info.ArgumentList.Add("/c");
+            info.ArgumentList.Add(script);
+            info.ArgumentList.Add(processId.ToString());
+            info.ArgumentList.Add(target);
+            info.ArgumentList.Add(staged.PayloadDirectory);
+            info.ArgumentList.Add(backup);
+            info.ArgumentList.Add(LauncherPaths.UpdateLogFile);
+            info.ArgumentList.Add(LauncherPaths.Root);
+            Process process = Process.Start(info);
+            if (process is null)
+            {
+                throw new InvalidOperationException("No se pudo iniciar el proceso que aplica la actualización.");
+            }
             return null;
         }
         catch (Exception exception)
@@ -842,6 +906,33 @@ public static class LauncherUpdateService
           echo "[update] launcher reiniciado"
         fi
         exit 0
+        """;
+
+    private const string WindowsApplyScriptContent = """
+        @echo off
+        set "PID=%~1"
+        set "TARGET=%~2"
+        set "PAYLOAD=%~3"
+        set "BACKUP=%~4"
+        set "LOG=%~5"
+        set "ROOT=%~6"
+        :waitloop
+        tasklist /FI "PID eq %PID%" 2>nul | findstr /C:"%PID%" >nul
+        if %ERRORLEVEL%==0 (
+          timeout /t 1 /nobreak >nul
+          goto waitloop
+        )
+        >>"%LOG%" echo [update] launcher cerrado; aplicando actualizacion
+        if not exist "%BACKUP%" mkdir "%BACKUP%"
+        robocopy "%TARGET%" "%BACKUP%" /E /XD data config assets Saves >>"%LOG%" 2>&1
+        if %ERRORLEVEL% GEQ 8 echo [update][error] no se pudo crear el respaldo >>"%LOG%" & exit /b 1
+        robocopy "%PAYLOAD%" "%TARGET%" /E >>"%LOG%" 2>&1
+        if %ERRORLEVEL% GEQ 8 echo [update][error] no se pudieron copiar los archivos nuevos >>"%LOG%" & exit /b 1
+        rmdir /s /q "%PAYLOAD%" >>"%LOG%" 2>&1
+        echo [update] actualizacion aplicada en %TARGET% >>"%LOG%"
+        set "OPTIMIZERGL_PORTABLE_ROOT=%ROOT%"
+        start "" "%TARGET%\OptimizerGLLauncher.exe"
+        exit /b 0
         """;
 
     private const string AppImageApplyScriptContent = """
