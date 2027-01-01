@@ -38,7 +38,8 @@ Para usarlo necesitás una copia legítima de RimWorld. El launcher te pide la c
 
 ## Requisitos
 
-- Linux x64 (la distribución principal es AppImage).
+- Linux x64 (AppImage) o Windows 10/11 x64 (ZIP portable).
+- GPU con **OpenGL 3.3 core o superior** y su driver del fabricante (en Windows, Intel HD 4600 necesita el driver de Intel, no el “Microsoft Basic Display Adapter”).
 - Una copia legítima de **RimWorld 1.7.5041 rev1065** con los DLC oficiales.
 - Para compilar desde el código: .NET 10 SDK.
 
@@ -47,8 +48,8 @@ Para usarlo necesitás una copia legítima de RimWorld. El launcher te pide la c
 Descargá el AppImage desde la sección de [releases del repositorio](https://github.com/Nahu06/OptimizerGL/releases/latest).
 
 ```bash
-chmod +x OptimizerGL-0.3.8-x86_64.AppImage
-./OptimizerGL-0.3.8-x86_64.AppImage
+chmod +x OptimizerGL-0.5.0-x86_64.AppImage
+./OptimizerGL-0.5.0-x86_64.AppImage
 ```
 
 1. En **Inicio**, elegí la carpeta de tu copia de RimWorld.
@@ -56,6 +57,16 @@ chmod +x OptimizerGL-0.3.8-x86_64.AppImage
 3. Pulsá **Jugar**.
 
 El AppImage guarda `assets/`, `data/` y `config/` por defecto en `${XDG_DATA_HOME:-$HOME/.local/share}/OptimizerGL`. Podés usar otra carpeta portable con `OPTIMIZERGL_PORTABLE_ROOT=/ruta/portable`. Si tu sistema no tiene FUSE, ejecutalo con `--appimage-extract-and-run`.
+
+### Windows (ZIP portable)
+
+1. Descargá `OptimizerGL-0.5.0-win-x64.zip` desde la sección de [releases del repositorio](https://github.com/Nahu06/OptimizerGL/releases/latest) y descomprimilo en una carpeta propia (por ejemplo `C:\Juegos\OptimizerGL`) — no en `Program Files`, porque el launcher escribe ahí al lado del exe.
+2. Ejecutá `OptimizerGLLauncher.exe`. Como el paquete no está firmado, SmartScreen puede avisar «editor desconocido»: elegí **Más información → Ejecutar de todas formas**.
+3. En **Inicio**, elegí la carpeta de tu copia de RimWorld.
+4. Pulsá **Extraer / actualizar assets** la primera vez (tarda un rato; trabaja localmente, sin descargar nada del juego).
+5. Pulsá **Jugar**.
+
+El ZIP es autocontenido (no requiere .NET instalado) y portable: `assets/`, `data/` y `config/` quedan junto al exe, así que podés mover la carpeta entera. También podés definir otra raíz con la variable de entorno `OPTIMIZERGL_PORTABLE_ROOT`. Los mods de Steam Workshop se gestionan desde el launcher (descarga automática de SteamCMD para Windows).
 
 El launcher recuerda la carpeta del juego, las versiones de mods ignoradas y la configuración en `config/launcher.json`. Los logs y diagnósticos quedan en `data/logs/`.
 

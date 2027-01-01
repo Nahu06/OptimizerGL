@@ -1,6 +1,6 @@
-# Empaquetado AppImage (fase 5)
+# Empaquetado (fase 5)
 
-**Estado:** fase 5 completada para **Linux x64 en formato AppImage**. Windows/macOS quedan fuera del alcance inicial.
+**Estado:** fase 5 completada para **Linux x64 en formato AppImage** y **Windows x64 en ZIP portable** (desde la 0.5.0). macOS queda fuera del alcance.
 
 ## 1. Requisitos
 
@@ -92,7 +92,22 @@ Para publicar una release en GitHub: subir el AppImage, su `.sha256` (y opcional
 
 ## 7. Limitaciones conocidas
 
-- Solo Linux x64; no se genera `.tar.gz` ni paquete Windows en esta fase.
+- Linux x64 (AppImage) y Windows x64 (ZIP portable). No se genera `.tar.gz`.
+- El CI `windows-smoke` (launcher + extractor + selftest en `windows-latest`) falla hoy en el paso de `actions/checkout` (`couldn't find remote ref <sha>`); el publish win-x64 local sí funciona. El motor no se publica en CI porque necesita la copia de RimWorld.
 - El AppImage requiere FUSE para ejecutarse normalmente en algunos sistemas; alternativa: `--appimage-extract-and-run`.
 - El AppImage es autocontenido pero sigue usando la copia legítima de RimWorld del usuario y sus assets extraídos localmente (no se incluyen en el paquete).
 - La actualización automática del AppImage reemplaza el archivo AppImage; si está en una ubicación de solo lectura (por ejemplo `/opt` sin permisos), se debe mover a una carpeta escribible o actualizar manualmente con el respaldo.
+
+## 8. Windows (ZIP portable)
+
+```bash
+./scripts/package-windows.sh "/ruta/a/RimWorld"
+```
+
+- Publica de forma **self-contained** (`win-x64`, cruzado desde Linux o Windows) el motor, el extractor y el launcher; genera `dist/OptimizerGL-<versión>-win-x64.zip` (+ `.sha256`).
+- Layout del ZIP: `OptimizerGLLauncher.exe` en la raíz, `engine/` y `extractor/` con sus apphosts y nativos (`glfw3.dll`, `libSkiaSharp.dll`, `libHarfBuzzSharp.dll`), `OpenAL32.dll` + `soft_oal.dll` de OpenAL Soft 1.25.2 dentro de `engine/`, `assets/` vacío (marcador de raíz portable) y documentación en `docs/`.
+- El escaneo de archivos prohibidos es el mismo que el del AppImage; si falta un ejecutable o un nativo clave, el script corta.
+- Uso: descomprimir en una carpeta escribible (no `Program Files`), ejecutar `OptimizerGLLauncher.exe` (SmartScreen esperado por no estar firmado), elegir la carpeta de RimWorld, extraer assets y jugar. `assets/`, `data/` y `config/` quedan junto al exe (`OPTIMIZERGL_PORTABLE_ROOT` permite otra raíz).
+- Requiere GPU con OpenGL 3.3 core o superior y el driver del fabricante. El motor pide 4.5 y degrada a 4.3/3.3 si el driver no llega; con el “Microsoft Basic Display Adapter” (OpenGL 1.1) no arranca. Verificado en Windows 11 26H2 con Intel HD 4600 tras instalar el driver Intel 15.40.
+- SteamCMD en Windows: el launcher descarga `steamcmd_win64.zip` oficial en `data/tools/steamcmd` y lo usa para mods de Workshop (login anónimo, app 294100).
+- Actualizador en Windows: selecciona el asset `win-x64` de la release y lo aplica al salir con un script `.cmd` (respaldo en `data/updates/backups/`, robocopy preservando `data/`, `config/` y `assets/` del usuario).
