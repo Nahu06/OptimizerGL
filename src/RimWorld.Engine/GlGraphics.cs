@@ -276,7 +276,27 @@ public sealed partial class GlGraphics : IGraphics, IDisposable
             StencilBits = 8
         };
 
-        window = new GameWindow(settings, native);
+        Exception lastWindowError = null;
+        foreach ((int glMajor, int glMinor) in new[] { (4, 5), (4, 3), (3, 3) })
+        {
+            native.APIVersion = new Version(glMajor, glMinor);
+            try
+            {
+                window = new GameWindow(settings, native);
+                lastWindowError = null;
+                break;
+            }
+            catch (OpenTK.Windowing.GraphicsLibraryFramework.GLFWException ex)
+            {
+                lastWindowError = ex;
+                Engine.Log.Warning($"[gl] sin contexto OpenGL {glMajor}.{glMinor}: {ex.Message}");
+            }
+        }
+
+        if (window is null)
+        {
+            throw new InvalidOperationException("No se pudo crear la ventana OpenGL (se requiere al menos OpenGL 3.3 core; revisá el driver de video).", lastWindowError);
+        }
         if (FullscreenEnabled)
         {
             MonitorInfo monitor = Monitors.GetPrimaryMonitor();

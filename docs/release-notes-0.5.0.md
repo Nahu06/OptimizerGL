@@ -21,6 +21,8 @@ Ambos paquetes son autocontenidos (no requieren .NET instalado) y no incluyen as
 - El launcher suma un panel de optimizaciones ampliado (14 opciones que antes solo iban por variable de entorno) más toggles de calidad: caché de shaders, texturas DDS, layout de texto, compresión genérica, MSAA y anisotropía.
 - Captura de pantalla PNG y modo `--stop-after-play` en el motor, con harness A/B de optimizaciones (`scripts/optimizations-ab.sh`) que compara fps, draws, errores y diff visual contra un baseline sin optimizaciones.
 
+- La ventana OpenGL degrada con gracia (4.5 → 4.3 → 3.3 core) en vez de morir cuando el driver no soporta 4.5 (p. ej. Intel Haswell en Windows): mínimo requerido OpenGL 3.3 core.
+
 ### Windows (nuevo)
 - Publicación `win-x64` autocontenida y ZIP portable con lanzador, motor y extractor.
 - SteamCMD para Windows: descarga automática de `steamcmd_win64.zip` para gestionar mods de Workshop.
